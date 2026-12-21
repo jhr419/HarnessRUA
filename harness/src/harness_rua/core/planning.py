@@ -1,0 +1,322 @@
+"""Scene evidence and validated edits to unfinished tasks."""
+
+import json
+
+import numpy as np
+
+from harness_rua.core.event_log import DecisionEvent
+from harness_rua.core.world_state import TaskStep
+from harness_rua.llm.client import image_part
+from harness_rua.llm.prompt_loader import render
+from harness_rua.tools.tier1_core import ToolError
+
+
+def decision(engine, purpose, action, **details):
+    engine.logger.append(
+        DecisionEvent(
+            purpose=purpose,
+            action=action,
+            scene_version=engine.world.scene_version,
+            details=details,
+        )
+    )
+
+
+def scene_evidence(core, frame):
+    core.adapter.sync_transforms(core.tm)
+    base = core.tm.get_transform("arm_base", "world")
+    result = dict(frame="arm_base", units="m", version=core.world.scene_version)
+    arm = core.adapter.get_arm_state(core.adapter.profile.arm_ids[0])
+    result["tcp"] = core.tm.transform_pose(arm.tcp_pose_world, "arm_base").model_dump(mode="json")
+    result["gripper_width_m"] = arm.gripper_width_m
+    profile = core.adapter.profile
+    result["workspace"] = {
+        k: getattr(profile, k)
+        for k in (
+            "workspace_min",
+            "workspace_max",
+            "min_reach_xy",
+            "max_reach_xy",
+            "min_x_base",
+            "max_reach_3d",
+        )
+    }
+    if not core.gt:
+        # Image-aligned depth statistics. Never query the simulator in observation mode.
+        depth = getattr(frame, "depth_m", None)
+        if depth is not None:
+
+            def median(patch):
+                valid = patch[np.isfinite(patch) & (patch > 0) & (patch < 3)]
+                return round(float(np.median(valid)), 3) if valid.size else None
+
+            result["image_depth_medians_m"] = [
+                [median(p) for p in np.array_split(row, 8, axis=1)]
+                for row in np.array_split(depth, 8)
+            ]
+        return result
+    scene = core.gt.scene()
+
+    def xyz(e):
+        return np.asarray(core.tm.transform_pose(e["pose_world"], "arm_base").xyz)
+
+    def size(e):
+        return abs(base[:3, :3]) @ e["size_xyz"]
+
+    entities = {}
+    for key, e in scene.items():
+        info = dict(
+            kind=e["category"], xyz=xyz(e).round(4).tolist(), size=size(e).round(4).tolist()
+        )
+        if "movable" in e:
+            info["movable"] = e["movable"]
+        if "joint_qpos" in e:
+            info.update(joint=e["joint_qpos"], limits=e["joint_range"])
+        if "outward_normal_base" in e and e.get("region_id") in scene:
+            region = scene[e["region_id"]]
+            travel = max(map(abs, e["joint_range"])) - e["joint_qpos"] * e["opening_sign"]
+            delta = np.asarray(e["outward_normal_base"]) * travel
+            a, b = xyz(region), xyz(e)
+            lo = np.minimum(a - size(region) / 2, b - size(e) / 2) + np.minimum(delta, 0)
+            hi = np.maximum(a + size(region) / 2, b + size(e) / 2) + np.maximum(delta, 0)
+            risks = []
+            for name, item in scene.items():
+                if item.get("movable") and xyz(item)[2] < lo[2]:
+                    center, half = xyz(item)[:2], size(item)[:2] / 2
+                    if np.all(center + half >= lo[:2]) and np.all(center - half <= hi[:2]):
+                        risks.append(name)
+            info.update(
+                region=e["region_id"],
+                opening_delta=delta.round(4).tolist(),
+                potential_overhead_obstructions_for=risks,
+            )
+        entities[key] = info
+    result["entities"] = entities
+    result["staging_supports"] = staging_supports(entities)
+    for key, options in result["staging_supports"].items():
+        result["staging_supports"][key] = [
+            name
+            for name in options
+            if core.adapter.profile.contains(scene[name]["pose_world"], core.tm)
+        ]
+    return result
+
+
+def add_views(engine, content, initial=False):
+    cameras = list(dict.fromkeys([engine.world.active_camera, *engine.adapter.profile.camera_ids]))
+    frame = engine.adapter.get_camera_frame(cameras[0])
+    evidence = scene_evidence(engine.core, frame)
+    engine.staging_supports = evidence.get("staging_supports", {})
+    evidence["cameras_in_order"] = cameras
+    content.append({"type": "text", "text": json.dumps(evidence)})
+    if initial:
+        content.append({"type": "text", "text": render("foresight")})
+    for camera in cameras:
+        content.append(
+            image_part(
+                frame.rgb if camera == cameras[0] else engine.adapter.get_camera_frame(camera).rgb
+            )
+        )
+
+
+def parse_steps(raw, prefix=()):
+    seen = {s.step_id: s for s in prefix}
+    steps = []
+    for data in raw:
+        step = TaskStep.model_validate(data)
+        if not step.step_id.strip() or step.step_id in seen:
+            raise ToolError("EXC_INVALID_STEP_REFERENCE")
+        if step.reuse_step_id is not None:
+            ref = seen.get(step.reuse_step_id)
+            if not ref or ref.action_desc != "pick_place" or step.action_desc != "pick_place":
+                raise ToolError("EXC_INVALID_STEP_REFERENCE")
+        step.completed = False
+        step.bound_target = step.bound_dest = step.bound_direction = step.interaction_id = None
+        seen[step.step_id] = step
+        steps.append(step)
+    if not steps:
+        raise ToolError("EXC_EMPTY_TASK_PLAN")
+    for step in steps:
+        if (
+            step.persistence == "temporary"
+            and step.action_desc == "pick_place"
+            and not any(s.reuse_step_id == step.step_id for s in steps)
+        ):
+            raise ToolError("EXC_UNUSED_TEMPORARY_STEP")
+    return steps
+
+
+def can_replan(engine):
+    return (
+        engine.dynamic_review
+        and engine.replans < 3
+        and not engine.core.engaged_interaction()
+        and not any(o.status == "held" for o in engine.world.objects.values())
+        and not any(s.completed for s in engine.world.task_plan[engine.step_index :])
+    )
+
+
+def revise(engine, response, purpose):
+    if not can_replan(engine):
+        raise ToolError("EXC_UNSAFE_REPLAN")
+    plan = engine.world.task_plan
+    prefix = plan[: engine.step_index]
+    old = {s.step_id: s for s in plan[engine.step_index :]}
+    new = parse_steps(response["remaining_steps"], prefix)
+    check_staging(engine, new)
+    ids = {s.step_id: s for s in new}
+    if not old.keys() <= ids.keys() or len(new) > len(old) + 2:
+        raise ToolError("EXC_GOAL_CHANGED")
+    for s in new:
+        if s.step_id not in old:
+            if (
+                s.persistence != "temporary"
+                or s.action_desc != "pick_place"
+                or s.reuse_step_id is not None
+                or not any(
+                    t.step_id in old
+                    and t.reuse_step_id == s.step_id
+                    and t.target_name == s.target_name
+                    for t in new
+                )
+            ):
+                raise ToolError("EXC_GOAL_CHANGED")
+            continue
+        prior = old[s.step_id]
+        if any(
+            getattr(prior, k) != getattr(s, k)
+            for k in ("target_name", "dest_name", "action_desc", "direction", "persistence")
+        ):
+            raise ToolError("EXC_GOAL_CHANGED")
+        if s.reuse_step_id != prior.reuse_step_id and (
+            prior.reuse_step_id or s.reuse_step_id in old or s.reuse_step_id not in ids
+        ):
+            raise ToolError("EXC_GOAL_CHANGED")
+    if new == list(old.values()):
+        raise ToolError("EXC_NO_PROGRESS")
+    engine.world.task_plan = prefix + new
+    engine.target_ref = engine.dest_ref = engine.plan_id = None
+    engine.world.verified_done = False
+    engine.replans += 1
+    decision(engine, purpose, "replan", previous=list(old.values()), accepted=new)
+
+
+def review(engine):
+    payload = dict(
+        instruction=engine.world.instruction,
+        steps=[s.model_dump(mode="json") for s in engine.world.task_plan],
+        allow_replan=can_replan(engine),
+    )
+    content = [{"type": "text", "text": json.dumps(payload)}]
+    add_views(engine, content)
+    response = engine.llm.complete([{"role": "user", "content": content}], purpose="scene_review")
+    choice = response.get("decision")
+    decision(engine, "scene_review", "proposal", response=response)
+    if choice == "continue":
+        decision(
+            engine,
+            "scene_review",
+            "continue",
+            next_step=engine.world.task_plan[engine.step_index].step_id,
+        )
+    elif choice == "replan":
+        revise(engine, response, "scene_review")
+    elif choice == "stop":
+        decision(engine, "scene_review", "stop")
+        engine.reason = "Scene review requested safe stop"
+        return "SAFE_STOP"
+    else:
+        raise ToolError("EXC_INVALID_REVIEW")
+    return "FIND_OBJECT"
+
+
+def validate_adoption(engine, args, transition):
+    """Only hand off a freshly generated plan for this exact state, never a cached ID from the model."""
+    engine._validate_recovery_transition(transition)
+    step = engine.world.task_plan[engine.step_index]
+    place = transition == "PLAN_PLACE_PATH"
+    phase = (
+        ("place" if place else "grasp") if step.action_desc == "pick_place" else step.action_desc
+    )
+    ref = engine.dest_ref if place else engine.target_ref
+    if (
+        transition not in {"PLAN_PLACE_PATH", "PLAN_GRASP_PATH"}
+        or args.get("arm_id") != engine.primary_arm_id
+        or args.get("phase") != phase
+        or args.get("target_ref") != ref
+        or (step.direction is not None and args.get("direction") != step.direction)
+    ):
+        raise ToolError("EXC_PLAN_MISMATCH")
+    obj = engine.world.objects[ref]
+    if not obj.pose_valid or obj.status == "stale":
+        raise ToolError("EXC_STALE_PLAN")
+    if place and (
+        engine.target_ref not in engine.world.objects
+        or engine.world.objects[engine.target_ref].status != "held"
+    ):
+        raise ToolError("EXC_OBJECT_DROPPED")
+    if not place and any(o.status == "held" for o in engine.world.objects.values()):
+        raise ToolError("EXC_UNSAFE_REGRASP")
+    return "PLACE_EXECUTE" if place else "GRASP_EXECUTE"
+
+
+def staging_supports(entities):
+    """Named horizontal surfaces with footprint margin and no known overhead obstruction."""
+    result = {}
+    for key, item in entities.items():
+        if not item.get("movable"):
+            continue
+        options = []
+        required = np.asarray(item["size"][:2]) + 0.012
+        for name, goal in entities.items():
+            if goal["kind"] != "support_region" or goal.get("movable") or goal["size"][2] > 0.025:
+                continue
+            if np.any(np.asarray(goal["size"][:2]) < required):
+                continue
+            center = np.asarray(goal["xyz"])
+            if any(
+                other.get("movable")
+                and other["xyz"][2] > center[2]
+                and np.all(
+                    np.abs(np.subtract(other["xyz"][:2], center[:2]))
+                    < (required + other["size"][:2]) / 2
+                )
+                for other in entities.values()
+            ):
+                continue
+            options.append(name)
+        result[key] = options
+    return result
+
+
+def check_staging(engine, steps):
+    if not engine.core.gt:
+        return
+    supports = getattr(engine, "staging_supports", {})
+    for s in steps:
+        if s.persistence == "temporary" and s.action_desc == "pick_place":
+            if s.dest_name not in supports.get(s.target_name, []) or not any(
+                later.reuse_step_id == s.step_id and later.target_name == s.target_name
+                for later in steps
+            ):
+                raise ToolError(
+                    "EXC_INVALID_STAGING",
+                    f"Invalid temporary transfer {s.target_name} -> {s.dest_name}. Allowed supports: {supports}",
+                )
+
+
+def initial_plan(engine, messages):
+    for attempt in range(2):
+        result = engine.llm.complete(messages, purpose="init_plan")
+        try:
+            steps = parse_steps(result["task_plan"])
+            if engine.foresight:
+                check_staging(engine, steps)
+            return steps, result
+        except (ToolError, ValueError, KeyError) as exc:
+            decision(engine, "init_plan", "rejected", reason=str(exc), response=result)
+            if attempt or not engine.foresight:
+                raise
+            messages[-1]["content"].append(
+                dict(type="text", text=render("plan_feedback", error=str(exc)))
+            )

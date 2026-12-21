@@ -1,0 +1,41 @@
+{
+  "output_dir": "outputs/cross",
+  "num_workers": 4,
+  "llm_backend": "codex-cli",
+  "reasoning_effort": "medium",
+  "perception_mode": "gt",
+  "foresight": true,
+  "dynamic_review": true,
+  "video_policy": "all",
+  "save_video": true,
+  "jobs": [
+    {
+      "env": "libero",
+      "benchmark": "libero_spatial",
+      "task_id": 0,
+      "episode_idx": 0,
+      "seed": 0
+    },
+    {
+      "env": "libero",
+      "benchmark": "libero_object",
+      "task_id": 0,
+      "episode_idx": 0,
+      "seed": 0
+    },
+    {
+      "env": "libero",
+      "benchmark": "libero_goal",
+      "task_id": 0,
+      "episode_idx": 0,
+      "seed": 0
+    },
+    {
+      "env": "libero",
+      "benchmark": "libero_10",
+      "task_id": 0,
+      "episode_idx": 0,
+      "seed": 0
+    }
+  ]
+}

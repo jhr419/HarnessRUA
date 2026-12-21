@@ -1,0 +1,29 @@
+# Bounds and safe height are expressed in the mounted arm_base frame.
+embodiment_id: franka_panda_osc
+arm_ids: [arm_0]
+camera_ids: [agentview, robot0_eye_in_hand]
+dof: 7
+workspace_min: [-0.8, -0.8, -0.2]
+workspace_max: [0.8, 0.8, 0.8]
+default_z_safe: 0.35
+default_grasp_quat_xyzw: [1, 0, 0, 0]
+gripper_open_val: -1
+gripper_closed_val: 1
+grasp_hold_min_width: 0.003
+grasp_hold_max_width: 0.075
+place_radius_m: 0.025
+track_held_pose: true
+gripper_closing_axis_tcp: [0, 1, 0]
+position_tolerance_m: 0.002
+orientation_tolerance_deg: 2.0
+
+max_reach_xy: 0.80
+max_reach_3d: 0.84
+z_shoulder: 0.333
+
+min_reach_xy: 0.20
+min_x_base: 0.08
+
+open_steps: 28
+transit_tol_m: 0.012
+transit_tol_deg: 6

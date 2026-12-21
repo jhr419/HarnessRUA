@@ -1,0 +1,1 @@
+${tracked_label} (original description). This object may have moved, so its original spatial relation need not hold now. Look near the destination ${destination_label}. Its normalized [0,1000] image anchor is ${anchor}; distinguish this object from similar distractors. Report not found if absent; answer concisely.

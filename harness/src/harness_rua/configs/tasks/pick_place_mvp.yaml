@@ -1,0 +1,57 @@
+states:
+  - state_id: INIT
+    name: Initialize
+    description: Parse ordered transfer or contact interaction subgoals
+    allowed_tools: []
+    next_states: [FIND_OBJECT]
+    is_checkpoint: true
+  - state_id: FIND_OBJECT
+    name: Find object
+    description: Detect and project the target
+    allowed_tools: [perc_detect_target, perc_project_3d]
+    next_states: [PLAN_GRASP_PATH]
+    is_checkpoint: true
+  - state_id: PLAN_GRASP_PATH
+    name: Plan grasp
+    description: Build transfer approach or staged contact waypoints
+    allowed_tools: [plan_motion]
+    next_states: [GRASP_EXECUTE]
+  - state_id: GRASP_EXECUTE
+    name: Execute grasp
+    description: Execute transfer grasp or staged contact with release before lift
+    allowed_tools: [exec_motion, exec_gripper]
+    next_states: [VERIFY_GRASP, VERIFY_DONE]
+  - state_id: VERIFY_GRASP
+    name: Verify grasp
+    description: Check physical hold
+    allowed_tools: [verify_physical_state]
+    next_states: [FIND_PLACE]
+    is_checkpoint: true
+  - state_id: FIND_PLACE
+    name: Find destination
+    description: Detect and project destination if uncached
+    allowed_tools: [perc_detect_target, perc_project_3d]
+    next_states: [PLAN_PLACE_PATH]
+  - state_id: PLAN_PLACE_PATH
+    name: Plan place
+    description: Build safe transport waypoints
+    allowed_tools: [plan_motion]
+    next_states: [PLACE_EXECUTE]
+  - state_id: PLACE_EXECUTE
+    name: Execute place
+    description: Approach, open, retreat
+    allowed_tools: [exec_motion, exec_gripper]
+    next_states: [VERIFY_DONE]
+  - state_id: VERIFY_DONE
+    name: Verify completion
+    description: Require safe released posture and visual placement or interaction-state confirmation
+    allowed_tools: [verify_physical_state]
+    next_states: [FIND_OBJECT, DONE]
+    is_checkpoint: true
+exceptions:
+  - level: L1_RETRY
+    max_retries: 2
+  - level: LLM_RECOVERY
+    max_steps: 3
+    next_states: [FIND_OBJECT, PLAN_GRASP_PATH, FIND_PLACE, PLAN_PLACE_PATH]
+  - level: SAFE_STOP

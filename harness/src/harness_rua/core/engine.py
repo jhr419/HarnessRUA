@@ -1,0 +1,661 @@
+import json
+import time
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+
+from harness_rua.core import planning
+from harness_rua.core.event_log import (
+    ContextRebuilder,
+    ExceptionEscalationEvent,
+    StateEnterEvent,
+)
+from harness_rua.core.goals import RELATIVE, check_prior, relative_region
+from harness_rua.core.release import disengage
+from harness_rua.core.types import CancelToken
+from harness_rua.llm.client import is_infrastructure_error
+from harness_rua.llm.prompt_loader import render
+from harness_rua.runner.budget import EpisodeBudgetExceeded
+from harness_rua.tools.registry import ToolDispatcher, tool_schemas
+from harness_rua.tools.tier1_core import CoreTools, ToolError
+
+
+class StateSpec(BaseModel):
+    state_id: str
+    name: str
+    description: str
+    allowed_tools: tuple[str, ...]
+    next_states: tuple[str, ...]
+    is_checkpoint: bool = False
+
+
+class ExceptionSpec(BaseModel):
+    level: str
+    max_retries: int = 0
+    max_steps: int = 0
+    next_states: tuple[str, ...] = ()
+
+
+class WorkflowSpec(BaseModel):
+    states: list[StateSpec]
+    exceptions: list[ExceptionSpec] = Field(default_factory=list)
+
+
+class HarnessEngine:
+    def __init__(
+        self,
+        adapter,
+        tm,
+        world,
+        logger,
+        llm,
+        detector,
+        config_path=None,
+        max_turns=80,
+        timeout_s=60,
+        initial_grasp_offset=(0.0, 0.0, 0.0),
+        frame_callback=None,
+        foresight=True,
+        dynamic_review=None,
+    ):
+        if config_path is None:
+            config_path = Path(__file__).parents[1] / "configs/tasks/pick_place_mvp.yaml"
+        config = WorkflowSpec.model_validate(yaml.safe_load(Path(config_path).read_text()))
+        self.states = {s.state_id: s for s in config.states}
+        self.exceptions = {e.level: e for e in config.exceptions}
+        self.adapter, self.tm, self.world, self.logger, self.llm = adapter, tm, world, logger, llm
+        self.primary_arm_id = adapter.profile.arm_ids[0]
+        self.infra_crash = False
+        self.deadline = time.monotonic() + timeout_s
+        self.live = None
+        self.token = CancelToken(
+            lambda: (
+                time.monotonic() >= self.deadline
+                or bool(self.live and self.live.interrupt.is_set())
+            )
+        )
+        self.core = CoreTools(adapter, tm, world, detector, self.token)
+        self.dispatcher = ToolDispatcher(self.core, logger)
+        self.context = ContextRebuilder(logger, world, tm, adapter)
+        self.max_turns = max_turns
+        self.initial_grasp_offset = initial_grasp_offset
+        self.state_id = "INIT"
+        self.target_ref, self.dest_ref, self.plan_id = None, None, None
+        self.step_index = 0
+        self.recovery_triggers = 0
+        self.recovery_successes = 0
+        self._pending_recovery = False
+        self.reason = ""
+        self._last_empty_transition = None
+        from harness_rua.llm.client import ScriptedMockLLMClient
+
+        self.frame_callback = frame_callback
+        self.foresight = foresight
+        self.multiview_recovery = not isinstance(llm, ScriptedMockLLMClient)
+        self.dynamic_review = (
+            not isinstance(llm, ScriptedMockLLMClient) if dynamic_review is None else dynamic_review
+        )
+        self.replans = 0
+        self.repeated_errors = {}
+
+    def _call(self, name, **args):
+        retryable = name in {"perc_detect_target", "perc_project_3d", "exec_motion"}
+        retry_count = self.exceptions["L1_RETRY"].max_retries if retryable else 0
+        group = f"{len(self.logger.events)}:{name}"
+        detecting = name == "perc_detect_target"
+        alternate = None
+        if detecting and self.state_id == "FIND_OBJECT":
+            alternate = next(
+                (c for c in self.adapter.profile.camera_ids if c != args["camera_id"]), None
+            )
+        retried_view = False
+        for attempt in range(retry_count + 1):
+            if self.token.is_cancelled:
+                raise EpisodeBudgetExceeded()
+            exclusions = len(self.world.excluded_regions)
+            result = self.dispatcher.call(
+                name,
+                args,
+                is_l1_retry=bool(retryable and attempt > 0),
+                retry_group=group,
+                attempt_idx=attempt,
+            )
+            if result["ok"]:
+                if detecting:
+                    return {**result["data"], "camera_id": args["camera_id"]}
+                return result["data"]
+            error = result["error"]
+            if error == EpisodeBudgetExceeded.code:
+                raise EpisodeBudgetExceeded()
+            if result.get("infra_crash"):
+                self.infra_crash = True
+                raise ToolError(error, result.get("message", error), infra_crash=True)
+            if name == "exec_motion" and result.get("failure_memory"):
+                raise ToolError(error, result.get("message", error))
+            if name == "exec_motion" and self.core.engaged_interaction() is not None:
+                raise ToolError(error, result.get("message", error))
+            if detecting and error == "EXC_NOT_FOUND" and attempt < retry_count:
+                if not retried_view and len(self.world.excluded_regions) > exclusions:
+                    retried_view = True
+                    continue
+                if alternate is not None:
+                    args = {**args, "camera_id": alternate}
+                    alternate = None
+                    retried_view = False
+                    continue
+                raise ToolError(error, result.get("message", error))
+            if (
+                error not in {"EXC_NOT_FOUND", "EXC_DEPTH_INVALID", "TIMEOUT"}
+                or attempt == retry_count
+            ):
+                raise ToolError(error, result.get("message", error))
+        raise RuntimeError("unreachable")
+
+    def _locate(self, label):
+        d = self._call("perc_detect_target", camera_id=self.world.active_camera, target_desc=label)
+        bbox = d["bbox"]
+        return self._call(
+            "perc_project_3d",
+            camera_id=d["camera_id"],
+            bbox=[bbox[k] for k in ("u1", "v1", "u2", "v2")],
+            label=label,
+        )["object_id"]
+
+    def _lift(self):
+        # Use the dispatcher for every physical action, including compound-stage retreat.
+        tcp = self.tm.transform_pose(
+            self.adapter.get_arm_state(self.primary_arm_id).tcp_pose_world, "arm_base"
+        )
+        from harness_rua.tools.geometry import ceiling
+
+        z = min(
+            max(tcp.xyz[2], self.core._safe_height()), ceiling(self.adapter.profile, tcp.xyz[:2])
+        )
+        goal = tcp.model_copy(update={"xyz": (tcp.xyz[0], tcp.xyz[1], z)})
+        pid = f"plan_{len(self.world.cached_plans)}"
+        self.world.cached_plans[pid] = [self.tm.transform_pose(goal, "world")]
+        self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=pid)
+
+    def _execute(self):
+        sid = self.state_id
+        if sid == "INIT":
+            messages = self.context.rebuild(sid, self.dispatcher.allowed_tools)
+            from harness_rua.llm.client import image_part
+
+            self.core.initial_scene_rgb = self.adapter.get_camera_frame(
+                self.world.active_camera
+            ).rgb.copy()
+            if self.foresight:
+                planning.add_views(self, messages[-1]["content"], initial=True)
+            else:
+                messages[-1]["content"].append(image_part(self.core.initial_scene_rgb))
+            self.world.task_plan, result = planning.initial_plan(self, messages)
+            planning.decision(
+                self,
+                "init_plan",
+                "accepted",
+                steps=self.world.task_plan,
+                assessment=result.get("assessment"),
+                foresight=self.foresight,
+                dynamic_review=self.dynamic_review,
+            )
+        else:
+            step = self.world.task_plan[self.step_index]
+            if sid == "FIND_OBJECT":
+                self.world.verified_done = False
+                self.core.lookup_role = "target"
+                self.target_ref = self._locate(step.target_name)
+                if step.reuse_step_id and not any(
+                    s.step_id == step.reuse_step_id
+                    and s.completed
+                    and s.bound_target == self.target_ref
+                    for s in self.world.task_plan
+                ):
+                    raise ToolError("EXC_ENTITY_PROTECTED")
+                for prior in self.world.task_plan:
+                    if (
+                        prior.completed
+                        and prior.bound_target == self.target_ref
+                        and prior.action_desc == step.action_desc == "pick_place"
+                        and step.reuse_step_id != prior.step_id
+                    ):
+                        raise ToolError("EXC_ENTITY_PROTECTED")
+            elif sid == "PLAN_GRASP_PATH":
+                if step.action_desc != "pick_place":
+                    self.plan_id = self._call(
+                        "plan_motion",
+                        arm_id=self.primary_arm_id,
+                        target_ref=self.target_ref,
+                        phase=step.action_desc,
+                        direction=step.direction,
+                    )["plan_id"]
+                    return "GRASP_EXECUTE"
+                self.plan_id = self._call(
+                    "plan_motion",
+                    arm_id=self.primary_arm_id,
+                    target_ref=self.target_ref,
+                    phase="grasp",
+                    offset_xyz=list(self.initial_grasp_offset),
+                )["plan_id"]
+                self.initial_grasp_offset = (0.0, 0.0, 0.0)
+            elif sid == "GRASP_EXECUTE":
+                if step.action_desc != "pick_place":
+                    self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
+                    return "VERIFY_DONE"
+                self._call("exec_gripper", arm_id=self.primary_arm_id, action="open")
+                self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
+                self.core.capture_grasp_offset(self.target_ref)
+                self._call("exec_gripper", arm_id=self.primary_arm_id, action="close")
+                self._lift()
+            elif sid == "VERIFY_GRASP":
+                self._call(
+                    "verify_physical_state",
+                    arm_id=self.primary_arm_id,
+                    camera_id=self.world.active_camera,
+                    mode="grasp",
+                    target_ref=self.target_ref,
+                )
+                self._mark_recovery_success()
+            elif sid == "FIND_PLACE":
+                self.core.lookup_role = "destination"
+                match = RELATIVE.search(step.dest_name)
+                if match:
+                    anchor = self.world.objects[self._locate(match[2])]
+                    frame = self.adapter.get_camera_frame(self.adapter.profile.camera_ids[0])
+                    region = relative_region(
+                        anchor, self.world.objects[self.target_ref], match[1], frame, step.dest_name
+                    )
+                    self.world.objects[region.object_id] = region
+                    self.dest_ref = region.object_id
+                    return "PLAN_PLACE_PATH"
+                existing = next(
+                    (
+                        o.object_id
+                        for o in self.world.objects.values()
+                        if o.label == step.dest_name and o.status == "observed"
+                    ),
+                    None,
+                )
+                self.dest_ref = existing or self._locate(step.dest_name)
+            elif sid == "PLAN_PLACE_PATH":
+                self.plan_id = self._call(
+                    "plan_motion",
+                    arm_id=self.primary_arm_id,
+                    target_ref=self.dest_ref,
+                    phase="place",
+                )["plan_id"]
+            elif sid == "PLACE_EXECUTE":
+                self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
+                self._call("exec_gripper", arm_id=self.primary_arm_id, action="open")
+                disengage(self)
+                self._lift()
+            elif sid == "VERIFY_DONE":
+                if step.action_desc != "pick_place":
+                    self._call(
+                        "verify_physical_state",
+                        arm_id=self.primary_arm_id,
+                        camera_id=self.world.active_camera,
+                        mode="interact",
+                        target_ref=self.target_ref,
+                        direction=step.direction,
+                    )
+                else:
+                    self._call(
+                        "verify_physical_state",
+                        arm_id=self.primary_arm_id,
+                        camera_id=self.world.active_camera,
+                        mode="done",
+                        target_ref=self.target_ref,
+                        dest_ref=self.dest_ref,
+                    )
+                self._mark_recovery_success()
+                step.bound_target = self.target_ref
+                step.bound_dest = self.dest_ref
+                if step.action_desc != "pick_place":
+                    step.interaction_id = self.world.last_interaction_plan_id
+                    step.bound_direction = step.direction or (
+                        "open" if step.action_desc == "pull_push" else "press"
+                    )
+                step.completed = True
+                pending = [i for i, s in enumerate(self.world.task_plan) if not s.completed]
+                if pending:
+                    self.step_index = pending[0]
+                    self.target_ref = self.dest_ref = None
+                    if self.dynamic_review:
+                        return planning.review(self)
+                    return "FIND_OBJECT"
+                if not self.dispatcher.on_stop()["ok"]:
+                    raise ToolError("EXC_VERIFY_DONE_REQUIRED")
+                return "DONE"
+        return self.states[sid].next_states[0]
+
+    def _mark_recovery_success(self):
+        self.repeated_errors.clear()
+        if self._pending_recovery:
+            self.recovery_successes += 1
+            self._pending_recovery = False
+
+    def _is_holding_object(self):
+        profile = self.adapter.profile
+        return self.world.is_holding_object(
+            self.adapter.get_arm_state(self.primary_arm_id),
+            target_ref=self.target_ref,
+            min_width=profile.grasp_hold_min_width,
+            max_width=profile.grasp_hold_max_width,
+        )
+
+    def _validate_recovery_transition(self, transition):
+        allowed = self.exceptions["LLM_RECOVERY"].next_states or (
+            "FIND_OBJECT",
+            "PLAN_GRASP_PATH",
+            "FIND_PLACE",
+            "PLAN_PLACE_PATH",
+        )
+        if transition not in allowed or transition not in self.states:
+            raise ToolError(
+                "EXC_INVALID_TRANSITION", f"Recovery transition must be one of {allowed}"
+            )
+        if transition == "PLAN_GRASP_PATH" and self.target_ref not in self.world.objects:
+            raise ToolError("EXC_INVALID_TRANSITION", "PLAN_GRASP_PATH requires a known target_ref")
+        if transition == "PLAN_PLACE_PATH" and self.dest_ref not in self.world.objects:
+            raise ToolError("EXC_INVALID_TRANSITION", "PLAN_PLACE_PATH requires a known dest_ref")
+        if self.core.engaged_interaction() is not None and transition in {
+            "FIND_OBJECT",
+            "PLAN_GRASP_PATH",
+            "FIND_PLACE",
+            "PLAN_PLACE_PATH",
+        }:
+            raise ToolError(
+                "EXC_INTERACTION_ENGAGED", "Release/reset the constrained contact before resuming"
+            )
+        if (
+            self.world.task_plan
+            and self.world.task_plan[self.step_index].action_desc != "pick_place"
+            and transition in {"FIND_PLACE", "PLAN_PLACE_PATH"}
+        ):
+            raise ToolError("EXC_INVALID_TRANSITION", "Interaction steps do not have a place chain")
+        if transition in {"FIND_PLACE", "PLAN_PLACE_PATH"} and not self._is_holding_object():
+            raise ToolError(
+                "EXC_OBJECT_DROPPED",
+                "Gripper is no longer holding an object (is_holding_object=False); cannot resume FIND_PLACE/PLAN_PLACE_PATH with an empty gripper. Transition to FIND_OBJECT to re-grasp.",
+            )
+        if self._is_holding_object() and transition in {"FIND_OBJECT", "PLAN_GRASP_PATH"}:
+            raise ToolError(
+                "EXC_UNSAFE_REGRASP",
+                "is_holding_object=True: preserve the grasp and "
+                "resume FIND_PLACE or PLAN_PLACE_PATH; re-grasp requires explicit release/reset",
+            )
+
+    def _recover(self, error):
+        if getattr(error, "code", None) == "EXC_EPISODE_TERMINATED" or getattr(
+            self.adapter, "episode_terminated", False
+        ):
+            self.reason = "EXC_EPISODE_TERMINATED: Simulator episode horizon reached"
+            return "SAFE_STOP"
+        if (
+            self.state_id in {"PLAN_GRASP_PATH", "GRASP_EXECUTE", "VERIFY_GRASP"}
+            and not (
+                getattr(error, "code", None) in {"TIMEOUT", "COLLISION"}
+                and any(e.get("result", {}).get("execution") for e in self.logger.events[-2:])
+            )
+            and getattr(error, "code", None)
+            in {
+                "EXC_OUT_OF_WORKSPACE",
+                "EXC_FLAT_SURFACE",
+                "COLLISION",
+                "TIMEOUT",
+                "EXC_EMPTY_GRASP",
+            }
+        ):
+            self.core.exclude_target(self.target_ref, error.code)
+        if (
+            self.state_id == "PLAN_PLACE_PATH"
+            and getattr(error, "code", None) == "EXC_OUT_OF_WORKSPACE"
+        ):
+            if self.dest_ref in self.world.objects:
+                self.world.objects[self.dest_ref].status = "stale"
+                self.core.exclude_target(self.dest_ref, error.code)
+            self.dest_ref = None
+        code = getattr(error, "code", None)
+        if code in {"EXC_NOT_FOUND", "EXC_NO_PROGRESS"}:
+            key = (self.step_index, self.state_id, code, self.world.scene_version, self.replans)
+            self.repeated_errors[key] = self.repeated_errors.get(key, 0) + 1
+            if self.repeated_errors[key] > 3:
+                self.reason = f"EXC_NO_PROGRESS: repeated {code} at {self.state_id}"
+                planning.decision(self, "recovery", "stop", reason=self.reason)
+                return "SAFE_STOP"
+        self.recovery_triggers += 1
+        self._pending_recovery = True
+        self.logger.append(
+            ExceptionEscalationEvent(
+                from_level="L1_RETRY", to_level="LLM_RECOVERY", reason=str(error)
+            )
+        )
+        self.logger.state_id = "LLM_RECOVERY"
+        self.dispatcher.state_id = "LLM_RECOVERY"
+        self.dispatcher.allowed_tools = tuple(
+            s["function"]["name"] for s in tool_schemas() if s["function"]["name"] != "exec_motion"
+        )
+        budget = self.exceptions["LLM_RECOVERY"].max_steps
+        used = 0
+        feedback = ""
+        while used < budget and not self.token.is_cancelled:
+            used += 1
+            try:
+                messages = self.context.rebuild(
+                    "LLM_RECOVERY",
+                    self.dispatcher.allowed_tools,
+                    recovery=True,
+                    all_views=self.multiview_recovery,
+                )
+                messages[-1]["content"].append(
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            dict(
+                                allow_replan=planning.can_replan(self),
+                                remaining_budget=budget - used + 1,
+                                target_ref=self.target_ref,
+                                dest_ref=self.dest_ref,
+                                failed_state=self.state_id,
+                                original_error=str(error),
+                            )
+                        ),
+                    }
+                )
+                if self.core.gt:
+                    frame = self.adapter.get_camera_frame(self.world.active_camera)
+                    scene = planning.scene_evidence(self.core, frame)
+                    scene["lookup_mode"] = "gt_entity_lookup"
+                    scene["destination_lookup_requires_known_entity"] = True
+                    self.staging_supports = scene["staging_supports"]
+                    messages[-1]["content"].append({"type": "text", "text": json.dumps(scene)})
+                if feedback:
+                    messages[-1]["content"].append(
+                        {"type": "text", "text": render("feedback", feedback=feedback)}
+                    )
+                response = self.llm.complete(messages, purpose="recovery")
+                planning.decision(self, "recovery", "proposal", response=response)
+                calls = response.get("tool_calls", [])
+                if response.get("decision") == "stop" and not calls:
+                    planning.decision(self, "recovery", "stop")
+                    self.reason = "Recovery requested safe stop"
+                    return "SAFE_STOP"
+                if response.get("decision") == "replan":
+                    if calls:
+                        raise ToolError("EXC_INVALID_TRANSITION")
+                    planning.revise(self, response, "recovery")
+                    self.reason = ""
+                    return "FIND_OBJECT"
+                if any(c["name"] == "exec_motion" for c in calls) or any(
+                    c["name"] == "plan_motion" for c in calls[:-1]
+                ):
+                    raise ToolError("EXC_PLAN_MUST_BE_LAST")
+                resume = None
+                transition = response.get("transition")
+                if not calls:
+                    if (
+                        transition not in {"FIND_OBJECT", "FIND_PLACE"}
+                        or self._last_empty_transition == transition
+                    ):
+                        raise ToolError(
+                            "EXC_EMPTY_RECOVERY",
+                            "Empty tool_calls cannot transition back to PLAN_* without executing a recovery tool (e.g. recov_reset_safe / recov_adjust_view) or re-detecting via FIND_OBJECT.",
+                        )
+                    self._validate_recovery_transition(transition)
+                    ref = self.target_ref if transition == "FIND_OBJECT" else self.dest_ref
+                    if ref in self.world.objects:
+                        self.world.objects[ref].status = "stale"
+                    if transition == "FIND_OBJECT":
+                        self.target_ref = None
+                    else:
+                        self.dest_ref = None
+                    self._last_empty_transition = transition
+                else:
+                    self._last_empty_transition = None
+                if len(calls) > budget - used + 1:
+                    raise ToolError("EXC_RECOVERY_BUDGET")
+                ok = True
+                for i, call in enumerate(calls):
+                    if i:
+                        used += 1
+                    if call["name"] == "plan_motion":
+                        resume = planning.validate_adoption(self, call["arguments"], transition)
+                        version = self.world.scene_version
+                        start_pose = self.adapter.get_arm_state(self.primary_arm_id).tcp_pose_world
+                    result = self.dispatcher.call(call["name"], call.get("arguments", {}))
+                    if result.get("error") == EpisodeBudgetExceeded.code:
+                        raise EpisodeBudgetExceeded()
+                    if result.get("error") == "EXC_EPISODE_TERMINATED":
+                        self.reason = result.get("message", "EXC_EPISODE_TERMINATED")
+                        return "SAFE_STOP"
+                    if result.get("infra_crash"):
+                        raise ToolError(
+                            "EXC_INFRASTRUCTURE",
+                            result.get("message", "API failure"),
+                            infra_crash=True,
+                        )
+                    if not result["ok"]:
+                        feedback = json.dumps(result, ensure_ascii=False)
+                        planning.decision(
+                            self, "recovery", "tool_failed", call=call, feedback=result
+                        )
+                        ok = False
+                        break
+                if ok and response.get("transition") is not None:
+                    transition = response["transition"]
+                    self._validate_recovery_transition(transition)
+                    if resume:
+                        if (
+                            version != self.world.scene_version
+                            or self.adapter.get_arm_state(self.primary_arm_id).tcp_pose_world
+                            != start_pose
+                        ):
+                            raise ToolError("EXC_STALE_PLAN")
+                        pid = result["data"]["plan_id"]
+                        for waypoint in self.world.cached_plans[pid]:
+                            self.core._check_pose(waypoint)
+                        self.plan_id = pid
+                        planning.decision(
+                            self,
+                            "recovery",
+                            "adopt_plan",
+                            plan_id=pid,
+                            arguments=calls[-1]["arguments"],
+                            resume=resume,
+                            start_pose=start_pose,
+                        )
+                        transition = resume
+                    else:
+                        planning.decision(self, "recovery", "resume", resume=transition)
+                    self.reason = ""
+                    return transition
+            except EpisodeBudgetExceeded as exc:
+                self.reason = str(exc)
+                break
+            except Exception as exc:
+                feedback = self.reason = str(exc)
+                planning.decision(self, "recovery", "rejected", reason=feedback)
+                if is_infrastructure_error(exc):
+                    self.infra_crash = True
+                    break
+        if self.token.is_cancelled and not self.infra_crash:
+            self.reason = str(EpisodeBudgetExceeded())
+        self.logger.append(
+            ExceptionEscalationEvent(
+                from_level="LLM_RECOVERY", to_level="SAFE_STOP", reason=self.reason or str(error)
+            )
+        )
+        return "SAFE_STOP"
+
+    def run(self):
+        for _ in range(self.max_turns):
+            if getattr(self.adapter, "episode_terminated", False):
+                self.reason = "EXC_EPISODE_TERMINATED: Simulator episode horizon reached"
+                self.state_id = "SAFE_STOP"
+                break
+            if self.token.is_cancelled:
+                self.reason = str(EpisodeBudgetExceeded())
+                self.state_id = "SAFE_STOP"
+                break
+            spec = self.states[self.state_id]
+            self.dispatcher.state_id = self.state_id
+            self.dispatcher.allowed_tools = spec.allowed_tools
+            self.logger.append(
+                StateEnterEvent(
+                    state_id=self.state_id,
+                    is_checkpoint=spec.is_checkpoint,
+                    snapshot=self.world.model_dump(mode="json"),
+                )
+            )
+            if self.live:
+                self.live.gate("state")
+            if spec.is_checkpoint or self.frame_callback:
+                rgb = self.adapter.get_camera_frame(self.world.active_camera).rgb
+                if spec.is_checkpoint:
+                    self.context.checkpoint(rgb)
+                if self.frame_callback:
+                    self.frame_callback(self.state_id, rgb)
+            try:
+                next_state = self._execute()
+                if next_state == "DONE" and len(self.world.task_plan) > 1:
+                    check_prior(self)
+                if next_state != "SAFE_STOP" and next_state not in spec.next_states:
+                    raise ToolError("EXC_INVALID_TRANSITION")
+            except Exception as exc:
+                self.reason = str(exc)
+                self.infra_crash |= is_infrastructure_error(exc)
+                if not self.infra_crash and (
+                    isinstance(exc, EpisodeBudgetExceeded) or self.token.is_cancelled
+                ):
+                    self.reason = str(EpisodeBudgetExceeded())
+                    self.state_id = "SAFE_STOP"
+                    break
+                next_state = (
+                    self._recover(exc)
+                    if not self.infra_crash and not self.token.is_cancelled and self.world.task_plan
+                    else "SAFE_STOP"
+                )
+            self.state_id = next_state
+            if next_state in {"DONE", "SAFE_STOP"}:
+                break
+        else:
+            self.reason = "Turn budget exceeded"
+            self.state_id = "SAFE_STOP"
+        if self.state_id == "SAFE_STOP":
+            # Hold current target; do not initiate a new move or drop a held object.
+            self.token.cancel()
+            self.logger.append(
+                StateEnterEvent(state_id="SAFE_STOP", snapshot={"reason": self.reason})
+            )
+        return {
+            "harness_done": self.state_id == "DONE" and self.world.verified_done,
+            "llm_calls": self.llm.calls,
+            "tool_calls": self.dispatcher.total_calls,
+            "recovery_triggers": self.recovery_triggers,
+            "recovery_successes": self.recovery_successes,
+            "reason": self.reason,
+            "infra_crash": self.infra_crash,
+            "budget_exhausted": self.reason == str(EpisodeBudgetExceeded()),
+        }

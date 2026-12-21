@@ -1,0 +1,20 @@
+{
+  "output_dir": "outputs/single",
+  "num_workers": 1,
+  "llm_backend": "codex-cli",
+  "reasoning_effort": "medium",
+  "perception_mode": "gt",
+  "foresight": true,
+  "dynamic_review": true,
+  "video_policy": "all",
+  "save_video": true,
+  "jobs": [
+    {
+      "env": "libero",
+      "benchmark": "libero_spatial",
+      "task_id": 0,
+      "episode_idx": 0,
+      "seed": 0
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+ Compare both views. Confirm the target has left its original location and the item now in/on the destination matches its initial appearance. Reject pre-existing distractors or ambiguous identity with found=false. Return coordinates on the current image only. The viewpoint may differ.

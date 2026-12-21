@@ -1,0 +1,17 @@
+# Validated integration environment; keep separate from the MuJoCo 4.x development venv.
+mujoco==3.1.6
+robosuite==1.4.0
+numpy==1.26.4
+torch==2.5.1
+bddl==1.0.1
+gym==0.25.2
+easydict
+cloudpickle
+matplotlib
+termcolor
+h5py
+# Older wheel builds avoid the macOS PROPACK loader failure seen with scipy 1.15.3.
+scipy==1.13.1
+numba==0.60.0
+
+future==1.0.0

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+license = "LicenseRef-MITNC-1.0"
+name = "harness-rua"
+version = "0.1.0"
+description = "Embodiment-agnostic robot-use agent harness"
+requires-python = ">=3.10"
+dependencies = ["mujoco>=3.1.0", "numpy>=1.24", "scipy>=1.11", "pydantic>=2.6", "pillow>=10.0", "opencv-python-headless>=4.8", "httpx>=0.27", "openai>=1.30", "pyyaml>=6.0", "tqdm>=4.66"]
+
+[project.optional-dependencies]
+libero = [] # Install LIBERO and its compatible robosuite from their source checkouts.
+real = ["pyrealsense2; sys_platform == 'linux'"] # Install piper_control from its vendor git repository.
+dev = ["pytest>=8.0", "ruff"]
+
+[project.scripts]
+harness-rua = "harness_rua.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/harness_rua"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

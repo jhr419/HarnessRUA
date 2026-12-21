@@ -1,0 +1,19 @@
+enabled: true
+strategies:
+  - {name: rim, phase: grasp, feature: rim, version: "1"}
+  - {name: section, phase: grasp, feature: section, version: "1"}
+  - {name: parallel, phase: grasp, feature: default, version: "1"}
+  - {name: transfer, phase: place, feature: default, version: "1"}
+parameters:
+  rim_sectors: 8
+  high_z: 0.22
+  high_clearance: 0.055
+  far_radius: 0.72
+  tilt_deg: 13
+  corridor_max: 0.38
+  test_lift: 0.035
+  snag_rise: 0.015
+  lower: 0.025
+  sidestep: 0.009
+  narrow_limit: 0.068
+  wide_limit: 0.072
