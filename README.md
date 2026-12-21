@@ -1,6 +1,6 @@
 # HarnessRUA
 
-> `main` 分支为纯 CLI 轻量内核，零前端或 Web 服务依赖。如需可视化运行台、多任务实时画面监控、帧级回放透视和一键失败诊断包导出，请执行 `git checkout workbench`。
+> 当前为前后端一体的 workbench 分支。如在纯无头环境仅需轻量 CLI 内核，也可使用 `main` 分支。
 
 HarnessRUA 面向 Robot-Use Agents。模型负责评估场景、编排步骤和解释失败，有限状态机限制每个阶段能调用的工具。前瞻评估允许安排临时暂存（Temporary Staging），动态复核可在步骤之间调整剩余计划。支持 GT 真值和 OBS 视觉深度感知、分级恢复与预算熔断。连续录像从第 0 秒的规划等待开始，Episode Bundle 将模型公开判断与执行结果按帧关联。
 
@@ -125,3 +125,23 @@ python scripts/run_ablation.py
 ## 协议
 
 采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE License），包含排除条款和再分发条件。
+
+## 6. 可视化运行台
+
+执行 `./scripts/start_workbench.sh`，打开 http://127.0.0.1:8765 。首次构建需要 Node.js（建议 24）与 npm。先前安装的核心环境独立运行仿真。也可以手动安装 Python 桥、构建前端并单端口启动。
+
+```sh
+python3 -m venv workbench/backend_bridge/.venv
+workbench/backend_bridge/.venv/bin/python -m pip install "./workbench/backend_bridge[dev]"
+npm --prefix workbench/frontend ci
+npm --prefix workbench/frontend run build
+workbench/backend_bridge/.venv/bin/harness-rua-workbench --frontend-dist workbench/frontend/dist --harness-dir harness
+```
+
+远程运行时在客户端执行 `ssh -N -L 18877:127.0.0.1:8765 user@server`，访问 http://127.0.0.1:18877 。配置和 CLI 登录均在服务端。
+
+1. 在模型与鉴权中检测 CLI 或填写 API 地址、密钥和模型，保存并测活。可先在 MuJoCo Stub 用离线脚本单发。
+2. 在仿真运行台设置任务、初态、集数、并发、策略和录像。实际 Worker 数取请求数与展开集数的较小值。点击实时画面，从顶部逐个添加或一键同屏看全部活跃 Worker。聚焦时保留其他观察卡片，取消时仅释放对应任务。
+3. 在回放中按帧对照双摄、模型判断、工具、轨迹和接触记录，按需加速思考段。在监控台导出本批异常或从回放库批选失败、恢复集，下载含诊断摘要与参数化 Skill 改进指引的 ZIP。
+
+详细说明见 [工作台指南](docs/workbench_guide.md)。共享内核开发完成后在本分支运行 `git merge main`。
