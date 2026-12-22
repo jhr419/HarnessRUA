@@ -4,7 +4,7 @@ INIT 读取任务、当前场景和可用能力，输出有序 TaskStep。前瞻
 
 FIND_OBJECT 绑定实体，PLAN_GRASP_PATH 生成轨迹，GRASP_EXECUTE 驱动适配器。搬运还经过 VERIFY_GRASP、FIND_PLACE、PLAN_PLACE_PATH、PLACE_EXECUTE；铰接及按钮交互走交互校验。VERIFY_DONE 通过后才能推进。模型建议受状态工具白名单、坐标变换、工作空间及执行预算限制。GT 使用仿真实体，OBS 使用图像、深度与本体感知，比较两者时保持初态和 seed 一致。
 
-局部重试和恢复工具处理定位或接触失败，错误可升级至 LLM_RECOVERY。失败记忆记录目标和策略，供下一次规划避免重复。达到时间或轮次上限即停止。检查最终状态时分别读取 harness_done 和 objective_success，前者反映内部判断，后者来自环境。两者不一致应调查校验或目标绑定。
+局部重试和恢复工具处理定位或接触失败，错误可升级至 LLM_RECOVERY。失败记忆记录目标和策略，供下一次规划避免重复。达到时间或轮次上限即停止。检查最终状态时分别读取 harness_done 和 objective_success，前者反映内部判断，后者来自环境。两者不一致时分别检查物理状态、模型判断和环境判据。
 
 ## v0.4.0 任务族 Skill
 
@@ -22,6 +22,14 @@ FIND_OBJECT 绑定实体，PLAN_GRASP_PATH 生成轨迹，GRASP_EXECUTE 驱动�
 ### 坐标、感知与消融
 
 - 用 `agentview` 的水平视线解释 `front of`、`in front of` 和 `behind`。由参照物半跨度、被移动物体半跨度和 35 mm 余量决定落点。共享支撑面按前序已放物体的实时位置择空闲侧，中心距下限采用两个短边半径之和减 10 mm。
-- GT 从属于实际夹具的 site 和碰撞几何获取功能区与 OBB。桌面隐藏区不进入候选集，执行阶段不查原生成功判定。隔槽与侧腔分别检查碰撞几何中心、刚体原点与稳定接触。原点未进入区域时保留失败证据。
+- GT 从属于实际夹具的 site 和碰撞几何获取功能区与 OBB。桌面隐藏区不进入候选集，执行阶段不查原生成功判定。隔槽与侧腔用碰撞几何中心和稳定接触判断放置情况。资产的 Body Origin 不参与放置成败判断。
 - OBS 对 RGB-D 前景点求水平最小外接矩形。复杂侧腔和铰链门用 `fixture_landmarks.md` 请求可见地标，再用相机内外参和深度重建。地标不足时拒绝猜测。单视角可能遮挡接触面，观测估计仍需实机或独立 OBS 闭环验证。
 - `--no-skills` 或 `HARNESS_RUA_SKILLS=0` 关闭任务族提示与动作路由，并走 baseline。显式 CLI 开关优先于批处理清单。双摄标注可用于复查回退策略。几何可达性不能保证整臂无碰撞或关节可达，最终报告应并列展示 `harness_done` 和 `objective_success`。
+
+## 独立完成判定
+
+1. 执行期的 VERIFY_DONE 检查松爪、撤离、物体几何和支撑或关节状态。多步任务还要检查之前需要保持的目标。全部通过记为 `physical_success=true`，这个字段表示物理门槛通过，不代表独立人工标注。
+2. 配备 VLM 的 GT 和 OBS 在整集即将结束时增加一次 `verify_task`。模型对照原始指令、初始画面、当前各相机画面和筛选后的物理读数，核对身份、位置关系和持续目标。模型无法放行未通过物理检查的动作。判定和可观察依据保存在 `semantic_review`、LLMCallEvent 和 DecisionEvent。只有 `satisfied` 可确认完成。`unsatisfied`、`uncertain` 或无效回复触发安全停止，避免在已稳定的场景里重复操作。未进入模型复核或缺少模型的合成测试中 `semantic_review` 为 null。合成测试使用原有物理检查。
+3. `harness_done` 在调用环境裁判前确定。仿真结束后单独保存原生 `objective_success`，结果相异时标记 `judge_disagreement`。未能获取有效评分或基础设施失败时该字段为 null。兼容字段 `false_positive` 只描述 Harness 通过而环境未通过这一方向，不自动归因。汇总分别报告分歧数与可比较集数。
+
+对同一回放的离线视觉复核与重新运行的完整 episode 分开存档，原始评测记录保持不变。

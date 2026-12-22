@@ -423,18 +423,9 @@ class GroundTruth:
             bounds = goal.get("region_half_size", np.array(goal["size_xyz"]) / 2)
             ok = np.all(abs(local) <= bounds)
             if feature in ("narrow_slot_insert", "side_cavity"):
-                # The body origin and the collision-mesh center may differ substantially.
-                origin = np.subtract(item.get("body_origin", pose.xyz), goal["pose_world"].xyz)
-                origin_local = np.asarray(goal.get("region_rotation", np.eye(3))).T @ origin
+                # A mesh can rest securely inside while its asset origin is outside.
                 stable = self.core.adapter.stable_contact(obj.gt_entity_id, goal["site_owner"])
-                self.placement_metrics.update(
-                    origin_local_m=origin_local.tolist(), stable_contact=stable
-                )
-                if ok and stable and np.any(abs(origin_local) > bounds):
-                    raise ToolError(
-                        "EXC_UNCONFIRMED_CONTAINMENT",
-                        f"Stable mesh inside but origin outside: {origin_local.round(5).tolist()}",
-                    )
+                self.placement_metrics.update(stable_contact=stable, within=bool(ok))
                 ok = ok and stable
         elif goal.get("support_owner"):
             # A site is a region in space, not a rigid body with a comparable model origin.
@@ -458,20 +449,17 @@ class GroundTruth:
                 and abs(bottom) < 0.03
             )
         else:
-            origins = np.subtract(
-                item.get("body_origin", pose.xyz), goal.get("body_origin", goal["pose_world"].xyz)
-            )
-            distance = float(np.linalg.norm(origins[:2]))
+            distance = float(np.linalg.norm(delta[:2]))
             support = getattr(self.core.adapter, "stable_contact", None)
             stable = (
                 support is None
                 or "body_origin" not in goal
                 or support(obj.gt_entity_id, dest.gt_entity_id)
             )
-            self.placement_metrics.update(origin_distance_m=distance, stable_contact=stable)
+            self.placement_metrics.update(center_distance_m=distance, stable_contact=stable)
             ok = (
                 stable
-                and origins[2] >= 0
+                and delta[2] >= 0
                 and distance < min(radius, 0.03)
                 and abs(delta[2] - item["size_xyz"][2] / 2) < 0.03
             )

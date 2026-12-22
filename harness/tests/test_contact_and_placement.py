@@ -20,8 +20,8 @@ def setup_core(gt=True):
     a = RecordingAdapter()
     a.perception_mode = "gt" if gt else "obs"
     a.profile = EmbodimentProfile.from_yaml(
-            Path(__file__).parents[1] / "configs/embodiments/franka_panda_osc.yaml"
-        )
+        Path(__file__).parents[1] / "configs/embodiments/franka_panda_osc.yaml"
+    )
     a.pose = Pose3D(xyz=(0.43, 0, 0.35))
     a.list_gt_entities = Mock(return_value=[])
     return CoreTools(a, TransformManager(), WorldState(), None)
@@ -82,7 +82,7 @@ def test_grasp_checks_neighbor_and_lift():
 @pytest.mark.parametrize(
     "distance,stable,ok", [(0.033, True, False), (0.01, False, False), (0.01, True, True)]
 )
-def test_support_contact_and_origin_distance(distance, stable, ok):
+def test_support_contact_and_center_distance(distance, stable, ok):
     c = setup_core()
     dest = tracked("support", (0.4, 0, 0.02))
     item = tracked("cup", (0.4, 0, 0.04))
@@ -99,13 +99,13 @@ def test_support_contact_and_origin_distance(distance, stable, ok):
         ),
         dict(
             entity_id="cup",
-            pose_world=item.pose_world,
-            body_origin=(0.4 + distance, 0, 0.03),
+            pose_world=Pose3D(xyz=(0.4 + distance, 0, 0.04)),
+            body_origin=(0.4 + 0.2, 0, 0.03),
             size_xyz=item.size_xyz,
         ),
     ]
     if ok:
-        assert c.gt.placed(item, dest, 0.048)[0] == item.pose_world
+        assert c.gt.placed(item, dest, 0.048)[0].xyz == pytest.approx((0.4 + distance, 0, 0.04))
     else:
         with pytest.raises(ToolError):
             c.gt.placed(item, dest, 0.048)

@@ -166,6 +166,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         "episode_idx": job_cfg.get("episode_idx", 0),
         "seed": job_cfg.get("seed", 0),
         "benchmark": job_cfg.get("benchmark", "mujoco_stub"),
+        "physical_success": False,
+        "semantic_review": None,
         "harness_done": False,
         "objective_success": False,
         "llm_calls": 0,
@@ -319,20 +321,32 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             e["type"] == "ToolEvent" and e["result"].get("error") in {"COLLISION", "STALL"}
             for e in events
         )
-        summary["false_positive"] = summary["harness_done"] and not summary["objective_success"]
+        # The external score never feeds back into the policy or the Harness verdict.
+        comparable = (
+            adapter is not None
+            and not summary.get("objective_error")
+            and not summary["infra_crash"]
+        )
+        summary["judge_disagreement"] = (
+            (summary["harness_done"] != summary["objective_success"]) if comparable else None
+        )
+        # Retain the historical, directional field for existing readers.
+        summary["false_positive"] = (
+            comparable and summary["harness_done"] and not summary["objective_success"]
+        )
         if video is not None:
             adapter.set_frame_observer(None)
-            success = (
-                summary["objective_success"]
-                and summary["harness_done"]
-                and not summary["infra_crash"]
+            terminal = (
+                "SUCCESS" if summary["harness_done"] and not summary["infra_crash"] else "FAILED"
             )
+            if summary["judge_disagreement"]:
+                terminal = "HARNESS_ONLY" if summary["harness_done"] else "BENCHMARK_ONLY"
             try:
                 try:
                     if evidence:
                         evidence.refresh()
                 finally:
-                    video.close("SUCCESS" if success else "FAILED")
+                    video.close(terminal)
                 if continuous_video:
                     summary["video"] = video.metadata
             except Exception as exc:

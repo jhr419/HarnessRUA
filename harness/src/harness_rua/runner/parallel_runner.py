@@ -64,6 +64,8 @@ def aggregate(results):
         "per_task": per_task,
         "harness_completion_rate": mean("harness_done"),
         "false_positive_rate": mean("false_positive"),
+        "judge_disagreements": sum(r.get("judge_disagreement") is True for r in results),
+        "judge_comparisons": sum(r.get("judge_disagreement") is not None for r in results),
         "mean_llm_calls": mean("llm_calls"),
         "mean_tool_calls": mean("tool_calls"),
         "collision_stall_rate": mean("collision_stall"),

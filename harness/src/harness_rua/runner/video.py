@@ -109,6 +109,10 @@ class MultiCameraVideoRecorder:
 
     @property
     def status_banner(self):
+        if self.state_id == "HARNESS_ONLY":
+            return "Harness: PASS | Benchmark: FAIL"
+        if self.state_id == "BENCHMARK_ONLY":
+            return "Harness: FAIL | Benchmark: PASS"
         if self.state_id in ("SUCCESS", "FAILED"):
             return self.state_id
         activity = f"Waiting for model ({self.waiting})..." if self.waiting else self.active_tool

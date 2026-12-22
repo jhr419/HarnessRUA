@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field
 
-from harness_rua.core import planning
+from harness_rua.core import completion, planning
 from harness_rua.core.event_log import (
     ContextRebuilder,
     ExceptionEscalationEvent,
@@ -98,6 +98,9 @@ class HarnessEngine:
         )
         self.replans = 0
         self.repeated_errors = {}
+        self.verification_evidence = {}
+        self.physical_success = False
+        self.semantic_review = None
 
     def _call(self, name, **args):
         retryable = name in {"perc_detect_target", "perc_project_3d", "exec_motion"}
@@ -122,6 +125,10 @@ class HarnessEngine:
                 attempt_idx=attempt,
             )
             if result["ok"]:
+                if name == "verify_physical_state" and args.get("mode") in {"done", "interact"}:
+                    self.verification_evidence[args["target_ref"]] = completion.measurements(
+                        result["data"]
+                    )
                 if detecting:
                     return {**result["data"], "camera_id": args["camera_id"]}
                 return result["data"]
@@ -456,7 +463,7 @@ class HarnessEngine:
         if (
             self.state_id == "PLACE_EXECUTE"
             and self.core.plan_meta.get(self.plan_id, {}).get("feature") == "side_cavity"
-        ) or getattr(error, "code", None) == "EXC_UNCONFIRMED_CONTAINMENT":
+        ):
             self.reason = f"{getattr(error, 'code', 'EXC_TOOL_ERROR')}: {error}"
             return "SAFE_STOP"
         if getattr(error, "code", None) == "EXC_EPISODE_TERMINATED" or getattr(
@@ -690,8 +697,11 @@ class HarnessEngine:
                     self.frame_callback(self.state_id, rgb)
             try:
                 next_state = self._execute()
-                if next_state == "DONE" and len(self.world.task_plan) > 1:
-                    check_prior(self)
+                if next_state == "DONE":
+                    if len(self.world.task_plan) > 1:
+                        check_prior(self)
+                    if not completion.confirm(self):
+                        next_state = "SAFE_STOP"
                 if next_state != "SAFE_STOP" and next_state not in spec.next_states:
                     raise ToolError("EXC_INVALID_TRANSITION")
             except Exception as exc:
@@ -701,6 +711,10 @@ class HarnessEngine:
                     isinstance(exc, EpisodeBudgetExceeded) or self.token.is_cancelled
                 ):
                     self.reason = str(EpisodeBudgetExceeded())
+                    self.state_id = "SAFE_STOP"
+                    break
+                # Never move again just because a terminal visual review failed.
+                if self.physical_success:
                     self.state_id = "SAFE_STOP"
                     break
                 next_state = (
@@ -721,6 +735,8 @@ class HarnessEngine:
                 StateEnterEvent(state_id="SAFE_STOP", snapshot={"reason": self.reason})
             )
         return {
+            "physical_success": self.physical_success,
+            "semantic_review": self.semantic_review,
             "harness_done": self.state_id == "DONE" and self.world.verified_done,
             "llm_calls": self.llm.calls,
             "tool_calls": self.dispatcher.total_calls,

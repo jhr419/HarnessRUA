@@ -71,6 +71,8 @@ elif backend=='custom':
 result={'ok':True,'bbox_1000':[250,250,750,750]}
 if os.environ.get('EPISODE_FAKE'):
     if os.environ['HARNESS_RUA_PURPOSE']=='init_plan':result={'task_plan':[{'step_id':'0','target_name':'red cube','dest_name':'green zone'}]}
+    elif os.environ['HARNESS_RUA_PURPOSE']=='verify_task':
+        result={'verdict':'satisfied','evidence':'The red cube rests in the green zone.'}
     else:
         from PIL import Image
         import numpy as np
