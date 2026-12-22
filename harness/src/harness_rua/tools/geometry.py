@@ -189,3 +189,15 @@ def ceiling(profile, xy):
             limit, profile.z_shoulder + np.sqrt(max(0, profile.max_reach_3d**2 - np.dot(xy, xy)))
         )
     return limit
+
+
+def footprint(points):
+    """Minimum-area horizontal OBB, independent of world yaw."""
+    import cv2
+
+    rect = cv2.minAreaRect(np.ascontiguousarray(np.asarray(points)[:, :2], dtype=np.float32))
+    (_, _), (w, h), angle = rect
+    yaw = np.deg2rad(angle + (90 if h > w else 0))
+    return dict(
+        obb_xy=(max(w, h), min(w, h)), wide_axis_world=(float(np.cos(yaw)), float(np.sin(yaw)))
+    )

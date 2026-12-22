@@ -107,7 +107,14 @@ def main(argv=None):
         with clean_output() as output:
             if args.jobs_file:
                 spec = json.loads(Path(args.jobs_file).read_text())
-                spec.setdefault("skills_enabled", args.skills_enabled)
+                # An explicit ablation must override even a previously exported job manifest.
+                flags = set(sys.argv[1:] if argv is None else argv)
+                if flags.intersection({"--skills", "--no-skills"}) or not args.skills_enabled:
+                    spec["skills_enabled"] = args.skills_enabled
+                    for row in spec.get("jobs", []):
+                        row["skills_enabled"] = args.skills_enabled
+                else:
+                    spec.setdefault("skills_enabled", args.skills_enabled)
                 if args.video_policy:
                     spec.setdefault("video_policy", args.video_policy)
                 if args.resume or args.retry_crashes:
@@ -157,9 +164,7 @@ def main(argv=None):
         args.timeout_s
         if args.timeout_s is not None
         else (
-            240.0
-            if spec.backend.endswith("-cli")
-            else float(setting("LAUNCHER_API_TIMEOUT", "60"))
+            240.0 if spec.backend.endswith("-cli") else float(setting("LAUNCHER_API_TIMEOUT", "60"))
         )
     )
     args.llm_timeout_s = (

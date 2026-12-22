@@ -156,6 +156,18 @@ class VisualMarks:
                         cid,
                         self.plan_id,
                         "until_motion_done",
+                        **{
+                            key: val
+                            for key, val in self.core.plan_meta.get(self.plan_id, {}).items()
+                            if key
+                            in {
+                                "skill_id",
+                                "skill_version",
+                                "feature",
+                                "selection_source",
+                                "trigger_reason",
+                            }
+                        },
                         point_1000=p.point(self.plan[-1]),
                         world_xyz=list(self.plan[-1]),
                         polyline_1000=p.path(self.plan),

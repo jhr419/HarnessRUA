@@ -137,10 +137,12 @@ class ToolDispatcher:
                         "message": str(exc),
                     }
                     if name == "plan_motion":
+                        if hasattr(exc, "skill"):
+                            result["rejected_skill"] = exc.skill
                         signature = dict(
                             entity_ref=arguments.get("target_ref"),
                             phase=arguments.get("phase"),
-                            skill_id="planning",
+                            skill_id=result.get("rejected_skill", {}).get("skill_id", "planning"),
                             offset=arguments.get("offset_xyz"),
                         )
                     if name == "verify_physical_state":
@@ -171,7 +173,15 @@ class ToolDispatcher:
                             evidence.update(
                                 {
                                     k: meta[k]
-                                    for k in ("clearance_m", "approach", "skill_id")
+                                    for k in (
+                                        "clearance_m",
+                                        "approach",
+                                        "skill_id",
+                                        "skill_version",
+                                        "feature",
+                                        "selection_source",
+                                        "trigger_reason",
+                                    )
                                     if k in meta
                                 }
                             )

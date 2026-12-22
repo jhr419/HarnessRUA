@@ -261,6 +261,29 @@ class InteractionTools:
                 )
 
         obj = core.world.objects[plan.target_ref]
+        meta = core.plan_meta.get(plan_id, {})
+        if meta.get("feature") == "hinged_door":
+            gripper("close")
+            move("approach", poses[: plan.stroke_start])
+            plan.engaged = True
+            core.world.active_interaction_plan_id = plan_id
+            # The lever is offset from the panel. Stop at a measured joint end
+            # instead of forcing a blocked wrist through the overtravel margin.
+            stroke = poses[plan.stroke_start : plan.retreat_start]
+            if core.gt:
+                for waypoint in stroke:
+                    move("stroke", [waypoint])
+                    if core.gt.interaction(obj, plan.direction).achieved:
+                        actions[-1]["joint_endpoint_reached"] = True
+                        break
+            else:
+                move("stroke", stroke)
+            move("retreat", poses[plan.retreat_start :])
+            gripper("open")
+            move("settle", [poses[-1]])
+            plan.executed = True
+            core.world.last_interaction_plan_id = plan_id
+            return dict(meta, status="SUCCESS", actions=actions, substeps=total)
         gripper("open")
         if plan.front_width_m:
             total += partial_grip(core, arm_id, plan.front_width_m, actions)
@@ -395,6 +418,10 @@ class InteractionTools:
             raise ToolError("EXC_INTERACTION_VERIFICATION_UNAVAILABLE")
         frame = core.adapter.get_camera_frame(camera_id)
         obj = core.world.objects[target_ref]
+        if not core.gt and core.plan_meta.get(plan_id, {}).get("feature") == "hinged_door":
+            from .observed_geometry import verify_depth
+
+            verify_depth(obj, core.door_depth, frame, core.skills.params.depth_change)
         result = (
             core.gt.interaction(obj, plan.direction)
             if core.gt

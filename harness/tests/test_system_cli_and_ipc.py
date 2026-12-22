@@ -41,7 +41,7 @@ def test_catalog_and_probes():
         )
         assert SECRET not in text
         data = json.loads(text)
-        assert data["schema_version"] == 1 and data["harness_version"] == "0.1.0"
+        assert data["schema_version"] == 1 and data["harness_version"] == "0.4.0"
         if key == "backends":
             assert len(data[key]) == 6
         else:

@@ -9,7 +9,7 @@ states:
     name: Find object
     description: Detect and project the target
     allowed_tools: [perc_detect_target, perc_project_3d]
-    next_states: [PLAN_GRASP_PATH]
+    next_states: [PLAN_GRASP_PATH, FIND_PLACE]
     is_checkpoint: true
   - state_id: PLAN_GRASP_PATH
     name: Plan grasp

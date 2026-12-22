@@ -299,6 +299,8 @@ class CoreTools:
         self.focus_candidates = {}
         self.focus_camera = world.active_camera
         self.focus_anchor = None
+        self.push_ref = self.slot_hint = None
+        self.placement_features = {}
         self.skills = SkillRegistry()
         self.plan_meta = {}
         self.rim_points = {}
@@ -417,6 +419,10 @@ class CoreTools:
             ),
             camera_to_world=frame.cam_to_world.tolist(),
         )
+        if self.skills.enabled:
+            from .observed_geometry import observe
+
+            observe(self, self.world.objects[object_id], frame, box)
         if axis is not None:
             distance = np.linalg.norm(np.subtract(grasp_pose.xyz[:2], center.xyz[:2]))
             if distance > 0.03:
@@ -483,9 +489,21 @@ class CoreTools:
         if phase in {"pull_push", "press_turn"}:
             from harness_rua.tools.interaction import InteractionTools
 
-            return InteractionTools(self).plan(
+            from .task_skills import door
+
+            self.adapter.sync_transforms(self.tm)
+            if not any(o.status == "held" for o in self.world.objects.values()):
+                result = door(self, self.world.objects[target_ref], phase, direction)
+                if result:
+                    return result
+            result = InteractionTools(self).plan(
                 arm_id, target_ref, phase, direction, offset_xyz, travel_m, turn_degrees
             )
+            if not self.skills.enabled:
+                disabled = self.skills.select(SkillContext("interact", target_ref))
+                self.plan_meta[result["plan_id"]] = disabled
+                result.update(disabled)
+            return result
         if phase not in {"grasp", "place"}:
             raise ValueError("Unknown motion phase")
         tracked = self.world.objects[target_ref]
@@ -508,9 +526,46 @@ class CoreTools:
         if phase == "grasp" and self.gt:
             self.gt.prepare_grasp(tracked)
         self.adapter.sync_transforms(self.tm)
+        from . import task_skills as ts
+
         selection = self.skills.select(SkillContext(phase, target_ref, tracked.grasp_feature))
+        packing = None
+        if phase == "place" and self.skills.enabled:
+            held = next((o for o in self.world.objects.values() if o.status == "held"), None)
+            if self.push_ref and not held:
+                return ts.push(self, self.world.objects[self.push_ref], tracked)
+            if held:
+                self.placement_features.pop(held.object_id, None)
+                result = ts.special_place(self, held, tracked)
+                if result:
+                    self.placement_features[held.object_id] = result["feature"]
+                    return result
+                packing = ts.pack(self, held, tracked)
+                if packing is not None:
+                    selection.update(
+                        packing_offset=packing.tolist(), trigger_reason="shared support"
+                    )
+                    self.placement_features[held.object_id] = "packed"
         axis = None
-        if selection["feature"] == "rim":
+        if (
+            phase == "grasp"
+            and self.skills.enabled
+            and ts.narrow(tracked, self.slot_hint, self.skills.params)
+        ):
+            axis = ts.perp(ts.axes(tracked)[0])
+            margin = self.skills.params.upper_spine_top_margin_m
+            xyz = np.asarray(tracked.pose_world.xyz).copy()
+            xyz[2] += tracked.size_xyz[2] / 2 - margin
+            tracked.grasp_pose_world = Pose3D(xyz=xyz)
+            selection = self.skills.select(
+                SkillContext(
+                    "grasp",
+                    target_ref,
+                    "narrow_slot_grasp",
+                    f"thin={ts.axes(tracked)[2]:.4f}m, opening={ts.axes(self.slot_hint)[2]:.4f}m",
+                )
+            )
+        elif selection["feature"] == "rim":
             options = rim_options(
                 self, tracked, self.gt.scene() if self.gt else {}, self.rim_points.get(target_ref)
             )
@@ -539,6 +594,8 @@ class CoreTools:
         )
         # Geometry is computed in the arm base, then typed world poses go to the adapter.
         self.adapter.sync_transforms(self.tm)
+        if packing is not None:
+            target = target.model_copy(update={"xyz": tuple(np.add(target.xyz, (*packing, 0)))})
         target_base = self.tm.transform_pose(target, "arm_base")
         current = self.tm.transform_pose(
             self.adapter.get_arm_state(arm_id).tcp_pose_world, "arm_base"
@@ -600,7 +657,9 @@ class CoreTools:
         high = xyz[2] > params.high_z
         radius = np.linalg.norm(xyz[:2])
         outer = bool(
-            profile.max_reach_3d and (radius > params.far_radius or (high and radius > 0.5))
+            selection["feature"] != "narrow_slot_grasp"
+            and profile.max_reach_3d
+            and (radius > params.far_radius or (high and radius > 0.5))
         )
         if outer:
             # Tilt local +Z (approach) outwards, leaving the wrist closer to the shoulder.
@@ -851,6 +910,16 @@ class CoreTools:
                 center = self.tm.estimate_object_center(frame, box)
                 distance = float(np.linalg.norm(np.array(center.xyz[:2]) - goal[:2]))
                 observations.append(f"{view}: distance={distance:.6f} m")
+                if self.push_ref == target_ref:
+                    support, _ = self.tm.estimate_local_support(frame, box)
+                    if (
+                        support is None
+                        or abs(support - goal[2]) > self.skills.params.depth_change
+                        or abs(center.xyz[2] - tracked.size_xyz[2] / 2 - support)
+                        > self.skills.params.depth_change
+                    ):
+                        observations.append(f"{view}: unconfirmed table support")
+                        continue
                 if distance < effective_radius:
                     confirmed = (measured, center, view)
                     break

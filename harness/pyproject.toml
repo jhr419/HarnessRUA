@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 license = "LicenseRef-MITNC-1.0"
 name = "harness-rua"
-version = "0.1.0"
+version = "0.4.0"
 description = "Embodiment-agnostic robot-use agent harness"
 requires-python = ">=3.10"
 dependencies = ["mujoco>=3.1.0", "numpy>=1.24", "scipy>=1.11", "pydantic>=2.6", "pillow>=10.0", "opencv-python-headless>=4.8", "httpx>=0.27", "openai>=1.30", "pyyaml>=6.0", "tqdm>=4.66"]

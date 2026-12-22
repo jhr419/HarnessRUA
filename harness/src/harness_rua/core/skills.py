@@ -13,8 +13,18 @@ from harness_rua.settings import setting
 class SkillSpec(BaseModel):
     name: str
     version: str
-    phase: Literal["grasp", "place"]
-    feature: Literal["default", "rim", "section"]
+    phase: Literal["grasp", "place", "push", "interact"]
+    feature: Literal[
+        "default",
+        "rim",
+        "section",
+        "planar_push",
+        "oriented_cradle",
+        "narrow_slot_grasp",
+        "narrow_slot_insert",
+        "side_cavity",
+        "hinged_door",
+    ]
 
 
 @dataclass(frozen=True)
@@ -22,9 +32,56 @@ class SkillContext:
     phase: str
     entity_ref: str
     feature: str = "default"
+    reason: str = ""
 
 
 class Parameters(BaseModel):
+    elongated_aspect_min: float = Field(gt=0)
+    cradle_aspect_min: float = Field(gt=0)
+    narrow_slot_max_m: float = Field(gt=0)
+    upper_spine_top_margin_m: float = Field(gt=0)
+    hinged_door_min_radius_m: float = Field(gt=0)
+    vertical_axis_min: float = Field(gt=0)
+    push_backoff_m: float = Field(gt=0)
+    push_height_fraction: float = Field(gt=0)
+    push_z_min: float = Field(gt=0)
+    push_z_max: float = Field(gt=0)
+    push_clearance: float = Field(gt=0)
+    push_finger: float = Field(gt=0)
+    push_retreat: float = Field(gt=0)
+    dogleg_step: float = Field(gt=0)
+    dogleg_limit: float = Field(gt=0)
+    dogleg_resolution_m: float = Field(gt=0)
+    dogleg_fraction_step: float = Field(gt=0)
+    wrist_length_m: float = Field(gt=0)
+    preferred_radius_m: float = Field(gt=0)
+    cavity_pitch_step_deg: float = Field(gt=0)
+    cavity_pitch_limit_deg: float = Field(gt=0)
+    cradle_alignment_deg: float = Field(gt=0)
+    packing_inset_m: float = Field(gt=0)
+    flat_ratio: float = Field(gt=0)
+    cavity_preentry_margin_m: float = Field(gt=0)
+    cavity_bottom_gap: float = Field(gt=0)
+    release_gap: float = Field(gt=0)
+    roof_min: float = Field(gt=0)
+    roof_max: float = Field(gt=0)
+    wrist_margin: float = Field(gt=0)
+    cradle_tilt_deg: float = Field(gt=0)
+    cradle_retreat: float = Field(gt=0)
+    slot_depth: float = Field(gt=0)
+    slot_clearance: float = Field(gt=0)
+    thin_ratio: float = Field(gt=0)
+    door_radial_fraction: float = Field(gt=0)
+    door_backoff: float = Field(gt=0)
+    door_step_deg: float = Field(gt=0)
+    door_overtravel_deg: float = Field(gt=0)
+    door_max_deg: float = Field(gt=0)
+    door_retreat: float = Field(gt=0)
+    observed_open_deg: float = Field(gt=0, le=135)
+    door_tolerance: float = Field(gt=0)
+    depth_change: float = Field(gt=0)
+    packing_slack: float = Field(gt=0)
+    relative_margin: float = Field(gt=0)
     rim_sectors: int = Field(ge=4, le=32)
     high_z: float
     high_clearance: float = Field(gt=0)
@@ -45,9 +102,7 @@ class SkillRegistry:
             Path(path or Path(__file__).parents[1] / "configs/skills.yaml").read_text()
         )
         self.enabled = (
-            (config["enabled"] and setting("SKILLS", "1") != "0")
-            if enabled is None
-            else enabled
+            (config["enabled"] and setting("SKILLS", "1") != "0") if enabled is None else enabled
         )
         self.params = Parameters.model_validate(config["parameters"])
         self.specs = [SkillSpec.model_validate(v) for v in config["strategies"]]
@@ -61,17 +116,20 @@ class SkillRegistry:
         if not self.enabled:
             return dict(
                 skill_id="baseline",
+                skill_version="baseline",
+                trigger_reason="skills disabled",
                 selection_source="disabled",
                 feature="default",
                 candidate_skills=[],
             )
         if not options:
             raise ValueError("No compatible strategy")
-        chosen = options[0]
+        chosen = min(options, key=lambda s: s.feature != ctx.feature)
         return dict(
             skill_id=chosen.name,
             skill_version=chosen.version,
             feature=chosen.feature,
+            trigger_reason=ctx.reason or f"{ctx.phase}: {chosen.feature}",
             selection_source="geometry",
             candidate_skills=[s.name for s in options],
         )

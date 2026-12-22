@@ -6,6 +6,12 @@ from harness_rua.core.types import ArmState, Pose3D
 
 
 class TrackedObject3D(BaseModel):
+    movable: bool | None = None
+    obb_xy: tuple[float, float] | None = None
+    wide_axis_world: tuple[float, float] | None = None
+    enclosed_overhead: bool = False
+    open_outward_normal_base: tuple[float, float, float] | None = None
+    closed_qpos: float | None = None
     gt_entity_id: str | None = None
     grasp_feature: str = "default"
     axis_world: tuple[float, float] | None = None
@@ -44,7 +50,7 @@ class TrackedObject3D(BaseModel):
     pose_version: int = 0
 
 
-ActionPrimitive = Literal["pick_place", "pull_push", "press_turn"]
+ActionPrimitive = Literal["planar_push", "pick_place", "pull_push", "press_turn"]
 InteractionDirection = Literal[
     "open", "close", "push_forward", "push_back", "push_left", "push_right", "press", "turn"
 ]
@@ -68,11 +74,11 @@ class TaskStep(BaseModel):
     def validate_primitive(self):
         if not self.target_name.strip():
             raise ValueError("target_name must not be empty")
-        if self.action_desc == "pick_place":
+        if self.action_desc in ("pick_place", "planar_push"):
             if not self.dest_name or not self.dest_name.strip():
-                raise ValueError("pick_place requires dest_name")
+                raise ValueError(f"{self.action_desc} requires dest_name")
             if self.direction is not None:
-                raise ValueError("pick_place does not use an interaction direction")
+                raise ValueError(f"{self.action_desc} does not use an interaction direction")
         elif self.direction is not None:
             allowed = (
                 {"open", "close", "push_forward", "push_back", "push_left", "push_right"}

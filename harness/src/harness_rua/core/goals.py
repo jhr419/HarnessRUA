@@ -8,10 +8,10 @@ from harness_rua.core.types import Pose3D
 from harness_rua.core.world_state import TrackedObject3D
 from harness_rua.tools.tier1_core import ToolError
 
-RELATIVE = re.compile(r"\b(left of|right of|in front of|behind)\s+(?:the\s+)?(.+)$", re.I)
+RELATIVE = re.compile(r"\b(left of|right of|(?:in )?front of|behind)\s+(?:the\s+)?(.+)$", re.I)
 
 
-def relative_region(anchor, held, relation, frame, label):
+def relative_region(anchor, held, relation, frame, label, margin=0.05):
     right = frame.cam_to_world[:2, 0].astype(float)
     if np.linalg.norm(right) < 1e-6:
         raise ToolError("EXC_INVALID_REFERENCE_FRAME")
@@ -19,10 +19,14 @@ def relative_region(anchor, held, relation, frame, label):
     away = np.array([-right[1], right[0]])
     if away @ frame.cam_to_world[:2, 2] < 0:
         away = -away
-    axis = {"left of": -right, "right of": right, "behind": away, "in front of": -away}[
-        relation.lower()
-    ]
-    distance = 0.5 * (abs(axis) @ np.add(anchor.size_xyz[:2], held.size_xyz[:2])) + 0.05
+    axis = {
+        "left of": -right,
+        "right of": right,
+        "behind": away,
+        "front of": -away,
+        "in front of": -away,
+    }[relation.lower()]
+    distance = 0.5 * (abs(axis) @ np.add(anchor.size_xyz[:2], held.size_xyz[:2])) + margin
     delta = axis * distance
     xy = np.add(anchor.pose_world.xyz[:2], delta)
     z = anchor.support_z
@@ -66,7 +70,7 @@ def check_prior(engine):
         try:
             if not prior.completed or not prior.bound_target:
                 raise ToolError("EXC_UNBOUND_STEP")
-            if prior.action_desc == "pick_place":
+            if prior.action_desc in ("pick_place", "planar_push"):
                 engine._call(
                     "verify_physical_state",
                     arm_id=engine.primary_arm_id,

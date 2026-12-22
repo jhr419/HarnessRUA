@@ -7,7 +7,7 @@ import numpy as np
 from harness_rua.core.event_log import DecisionEvent
 from harness_rua.core.world_state import TaskStep
 from harness_rua.llm.client import image_part
-from harness_rua.llm.prompt_loader import render
+from harness_rua.llm.prompt_loader import render, task_guidance
 from harness_rua.tools.tier1_core import ToolError
 
 
@@ -91,6 +91,31 @@ def scene_evidence(core, frame):
                 potential_overhead_obstructions_for=risks,
             )
         entities[key] = info
+    if core.skills.enabled:
+        from harness_rua.tools.task_skills import swept
+
+        p = core.skills.params
+        towards = -np.asarray(frame.cam_to_world[:2, 2])
+        towards /= max(np.linalg.norm(towards), 1e-8)
+        for k, e in scene.items():
+            if not e.get("movable") or e["size_xyz"][2] >= min(e["size_xyz"][:2]) * p.flat_ratio:
+                continue
+            r = max(e["size_xyz"][:2]) / 2
+            start = np.array(e["pose_world"].xyz[:2])
+            boxes = [
+                (key, np.array(v["pose_world"].xyz[:2]), np.array(v["size_xyz"][:2]) / 2)
+                for key, v in scene.items()
+                if key != k and v.get("movable")
+            ]
+            risks = {}
+            for key, v in scene.items():
+                if v.get("movable") is not False:
+                    continue
+                end = np.array(v["pose_world"].xyz[:2]) + towards * (
+                    abs(towards) @ np.array(v["size_xyz"][:2]) / 2 + r + p.relative_margin
+                )
+                risks[key] = list(swept(start, end, r + p.push_clearance, boxes))
+            entities[k]["push_blockers_to_front_of"] = risks
     result["entities"] = entities
     result["staging_supports"] = staging_supports(entities)
     for key, options in result["staging_supports"].items():
@@ -110,7 +135,11 @@ def add_views(engine, content, initial=False):
     evidence["cameras_in_order"] = cameras
     content.append({"type": "text", "text": json.dumps(evidence)})
     if initial:
-        content.append({"type": "text", "text": render("foresight")})
+        content.append(
+            {"type": "text", "text": render("foresight", task_skills=engine.core.skills.enabled)}
+        )
+    elif engine.core.skills.enabled:
+        content.append({"type": "text", "text": task_guidance("scene_review")})
     for camera in cameras:
         content.append(
             image_part(
@@ -306,6 +335,8 @@ def check_staging(engine, steps):
 
 
 def initial_plan(engine, messages):
+    if engine.core.skills.enabled and not engine.foresight:
+        messages[-1]["content"].append(dict(type="text", text=task_guidance("foresight")))
     for attempt in range(2):
         result = engine.llm.complete(messages, purpose="init_plan")
         try:

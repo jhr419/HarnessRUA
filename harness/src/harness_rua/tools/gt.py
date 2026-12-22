@@ -12,13 +12,102 @@ from harness_rua.llm.prompt_loader import render
 from .tier1_core import InteractionVerification, ToolError
 
 
-def candidates(scene, desc, interaction=False, *, grasp=False):
+def candidates(scene, desc, interaction=False, *, grasp=False, lookup_role=None, skills=True):
+    scene = {k: v for k, v in scene.items() if "_table_" not in k and not k.startswith("table_")}
     if grasp:
         scene = {
             k: v for k, v in scene.items() if v.get("movable", v["category"] == "rigid_object")
         }
     text = desc.lower().replace("_", " ")
     words = set(re.findall("[a-z]+", text))
+    if lookup_role == "anchor":
+        roots = {k: v for k, v in scene.items() if "movable" in v}
+        if desc in roots:
+            return [desc], False
+        matches = [k for k in roots if words & set(k.split("_"))]
+        if matches:
+            return matches, False
+    if (
+        skills
+        and interaction
+        and not grasp
+        and desc in scene
+        and scene[desc]["category"].startswith("articulated")
+    ):
+        return [desc], False
+    if skills and interaction and not grasp:
+        doors = [
+            k
+            for k, e in scene.items()
+            if e["category"] == "articulated_door"
+            and ("door" in words or words & set(k.split("_")))
+        ]
+        if doors:
+            return doors, False
+    if (
+        skills
+        and not grasp
+        and not interaction
+        and lookup_role != "anchor"
+        and not words & {"drawer", "drawers"}
+        and (
+            lookup_role == "destination"
+            or words
+            & {
+                "compartment",
+                "caddy",
+                "slot",
+                "rack",
+                "microwave",
+                "cavity",
+                "heating",
+                "interior",
+                "inside",
+                "front",
+                "back",
+                "left",
+                "right",
+                "top",
+            }
+        )
+    ):
+        if desc in scene and scene[desc].get("site_body"):
+            return [desc], False
+        scores = {}
+        for name, e in scene.items():
+            if not name.endswith(("_region", "_side")) or e["category"] not in (
+                "container_region",
+                "support_region",
+            ):
+                continue
+            tags = set(name.split("_"))
+            matched = words & tags - {
+                "region",
+                "side",
+                "contain",
+                "top",
+                "front",
+                "back",
+                "left",
+                "right",
+            }
+            side = words & {"front", "back", "left", "right", "top"}
+            if not matched and not (
+                side & tags
+                and words & {"compartment", "slot", "interior"}
+                and e["category"] == "container_region"
+            ):
+                continue
+            if "cabinet" in tags and "top" in words and "side" not in tags:
+                continue
+            scores[name] = (
+                len(matched)
+                + 5 * len(side & tags)
+                + 2 * int("heating" in tags and "top" not in words)
+                + int("cook" in tags and "top" not in words)
+            )
+        if scores:
+            return [k for k in scores if scores[k] == max(scores.values())], False
     if desc in scene:
         return [desc], False
     relation = re.search(
@@ -146,6 +235,8 @@ class GroundTruth:
             obj.grasp_pose_world = Pose3D(xyz=grasp)
 
     def scene(self):
+        if hasattr(self.core.adapter, "task_skills_enabled"):
+            self.core.adapter.task_skills_enabled = self.core.skills.enabled
         return {
             e["entity_id"]: e
             for e in self.core.adapter.list_gt_entities()
@@ -166,9 +257,28 @@ class GroundTruth:
         query = desc
         if active and core.lookup_role == "destination" and "drawer" in desc.lower():
             query = desc + " interior"
-        grasp = bool(active and active.action_desc == "pick_place" and core.lookup_role == "target")
+        grasp = bool(
+            active
+            and (
+                active.action_desc in ("pick_place", "planar_push")
+                or (
+                    core.skills.enabled
+                    and active.action_desc == "pull_push"
+                    and active.dest_name
+                    and active.direction not in ("open", "close")
+                )
+            )
+            and core.lookup_role == "target"
+        )
         ids, spatial = candidates(
-            scene, query, active and active.action_desc != "pick_place", grasp=grasp
+            scene,
+            query,
+            active
+            and active.action_desc not in ("pick_place", "planar_push")
+            and core.lookup_role == "target",
+            grasp=grasp,
+            lookup_role=core.lookup_role,
+            skills=core.skills.enabled,
         )
         protected = []
         if grasp:
@@ -290,9 +400,42 @@ class GroundTruth:
         pose = item["pose_world"]
         delta = np.subtract(pose.xyz, goal["center_pose_world"].xyz)
         self.placement_metrics = dict(center_delta_m=delta.tolist())
-        if goal["category"] in ("container_region", "articulated_drawer"):
+        feature = self.core.placement_features.get(obj.object_id)
+        if self.core.push_ref == obj.object_id:
+            stable = self.core.adapter.table_support(obj.gt_entity_id)
+            self.placement_metrics.update(table_support=stable)
+            ok = stable and np.linalg.norm(delta[:2]) <= radius
+        elif feature in ("oriented_cradle", "packed"):
+            owner = goal.get("support_owner", goal["entity_id"])
+            stable = self.core.adapter.stable_contact(obj.gt_entity_id, owner)
+            within = np.all(abs(delta[:2]) <= np.asarray(goal["size_xyz"][:2]) / 2)
+            ok = stable and within
+            if feature == "oriented_cradle":
+                aligned = abs(np.dot(item["wide_axis_world"], goal["wide_axis_world"]))
+                ok = (
+                    ok
+                    and aligned >= np.cos(np.deg2rad(self.core.skills.params.cradle_alignment_deg))
+                    and item["size_xyz"][2] < obj.size_xyz[2]
+                )
+            self.placement_metrics.update(stable_contact=stable, within=bool(within))
+        elif goal["category"] in ("container_region", "articulated_drawer"):
             local = np.asarray(goal.get("region_rotation", np.eye(3))).T @ delta
-            ok = np.all(abs(local) <= goal.get("region_half_size", np.array(goal["size_xyz"]) / 2))
+            bounds = goal.get("region_half_size", np.array(goal["size_xyz"]) / 2)
+            ok = np.all(abs(local) <= bounds)
+            if feature in ("narrow_slot_insert", "side_cavity"):
+                # The body origin and the collision-mesh center may differ substantially.
+                origin = np.subtract(item.get("body_origin", pose.xyz), goal["pose_world"].xyz)
+                origin_local = np.asarray(goal.get("region_rotation", np.eye(3))).T @ origin
+                stable = self.core.adapter.stable_contact(obj.gt_entity_id, goal["site_owner"])
+                self.placement_metrics.update(
+                    origin_local_m=origin_local.tolist(), stable_contact=stable
+                )
+                if ok and stable and np.any(abs(origin_local) > bounds):
+                    raise ToolError(
+                        "EXC_UNCONFIRMED_CONTAINMENT",
+                        f"Stable mesh inside but origin outside: {origin_local.round(5).tolist()}",
+                    )
+                ok = ok and stable
         elif goal.get("support_owner"):
             # A site is a region in space, not a rigid body with a comparable model origin.
             owner = goal["support_owner"]
@@ -347,6 +490,14 @@ class GroundTruth:
             change = current["joint_qpos"] - baseline
             extent = max(map(abs, obj.joint_range)) if obj.joint_range else 0.16
             threshold = 0.90 * extent if obj.category == "articulated_drawer" else 0.50
+            if obj.category == "articulated_door" and self.core.skills.enabled:
+                goal = obj.closed_qpos if direction != "open" else max(obj.joint_range, key=abs)
+                residual = abs(current["joint_qpos"] - goal)
+                return InteractionVerification(
+                    achieved=bool(residual <= self.core.skills.params.door_tolerance),
+                    confidence=1,
+                    note=f"joint residual {residual:.4f} rad",
+                )
             position = current["joint_qpos"] * obj.opening_sign
             ok = (
                 (position <= 0.005 and change * obj.opening_sign < 0)

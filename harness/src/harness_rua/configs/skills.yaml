@@ -1,10 +1,62 @@
 enabled: true
 strategies:
+  - {name: planar_push, phase: push, feature: planar_push, version: "0.4.0"}
+  - {name: oriented_rack_place, phase: place, feature: oriented_cradle, version: "0.4.0"}
+  - {name: narrow_slot_grasp, phase: grasp, feature: narrow_slot_grasp, version: "0.4.0"}
+  - {name: compartment_insert, phase: place, feature: narrow_slot_insert, version: "0.4.0"}
+  - {name: side_cavity_insert, phase: place, feature: side_cavity, version: "0.4.0"}
+  - {name: hinged_door_arc, phase: interact, feature: hinged_door, version: "0.4.0"}
   - {name: rim, phase: grasp, feature: rim, version: "1"}
   - {name: section, phase: grasp, feature: section, version: "1"}
   - {name: parallel, phase: grasp, feature: default, version: "1"}
   - {name: transfer, phase: place, feature: default, version: "1"}
 parameters:
+  elongated_aspect_min: 2.2
+  cradle_aspect_min: 2.4
+  narrow_slot_max_m: 0.082
+  upper_spine_top_margin_m: 0.024
+  hinged_door_min_radius_m: 0.09
+  vertical_axis_min: 0.95
+  push_backoff_m: 0.032
+  push_height_fraction: 0.45
+  push_z_min: 0.008
+  push_z_max: 0.022
+  push_clearance: 0.015
+  push_finger: 0.011
+  push_retreat: 0.035
+  dogleg_step: 0.025
+  dogleg_limit: 0.32
+  dogleg_resolution_m: 0.002
+  dogleg_fraction_step: 0.1
+  wrist_length_m: 0.16
+  preferred_radius_m: 0.44
+  cavity_pitch_step_deg: 5
+  cavity_pitch_limit_deg: 25
+  cradle_alignment_deg: 15
+  packing_inset_m: 0.003
+  flat_ratio: 0.28
+  cavity_preentry_margin_m: 0.12
+  cavity_bottom_gap: 0.021
+  release_gap: 0.003
+  roof_min: 0.04
+  roof_max: 0.22
+  wrist_margin: 0.043
+  cradle_tilt_deg: 82.0
+  cradle_retreat: 0.035
+  slot_depth: 0.05
+  slot_clearance: 0.015
+  thin_ratio: 0.55
+  door_radial_fraction: 0.78
+  door_backoff: 0.045
+  door_step_deg: 7.0
+  door_overtravel_deg: 5.0
+  door_max_deg: 135.0
+  door_retreat: 0.08
+  observed_open_deg: 90
+  door_tolerance: 0.12
+  depth_change: 0.018
+  packing_slack: 0.01
+  relative_margin: 0.035
   rim_sectors: 8
   high_z: 0.22
   high_clearance: 0.055

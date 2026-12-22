@@ -221,6 +221,43 @@ class HarnessEngine:
                         and step.reuse_step_id != prior.step_id
                     ):
                         raise ToolError("EXC_ENTITY_PROTECTED")
+                from harness_rua.tools.task_skills import route_step, slot_candidate
+
+                obj = self.world.objects[self.target_ref]
+                route_step(self.core, step, obj)
+                if step.action_desc == "planar_push":
+                    return "FIND_PLACE"
+                if (
+                    self.core.skills.enabled
+                    and step.action_desc == "pick_place"
+                    and slot_candidate(obj, self.core.skills.params)
+                    and not RELATIVE.search(step.dest_name)
+                    and self.core.adapter.profile.track_held_pose
+                ):
+                    # Resolve a possible slot before grasping. Avoid extra calls on routine OBS transfers.
+                    import re
+
+                    if self.core.gt:
+                        from harness_rua.tools.gt import candidates
+
+                        scene = self.core.gt.scene()
+                        ids, _ = candidates(scene, step.dest_name, lookup_role="destination")
+                        need = any(
+                            scene[k]["category"] == "container_region"
+                            and min(scene[k]["size_xyz"][:2])
+                            <= self.core.skills.params.narrow_slot_max_m
+                            for k in ids
+                        )
+                    else:
+                        need = bool(
+                            re.search(r"slot|compartment|caddy|divider", step.dest_name, re.I)
+                        )
+                    if need:
+                        self.core.lookup_role = "destination"
+                        try:
+                            self.core.slot_hint = self.world.objects[self._locate(step.dest_name)]
+                        finally:
+                            self.core.lookup_role = "target"
             elif sid == "PLAN_GRASP_PATH":
                 if step.action_desc != "pick_place":
                     self.plan_id = self._call(
@@ -260,11 +297,22 @@ class HarnessEngine:
             elif sid == "FIND_PLACE":
                 self.core.lookup_role = "destination"
                 match = RELATIVE.search(step.dest_name)
-                if match:
+                if match and (
+                    self.core.skills.enabled or match[1].lower() in {"left of", "right of"}
+                ):
+                    if self.core.skills.enabled:
+                        self.core.lookup_role = "anchor"
                     anchor = self.world.objects[self._locate(match[2])]
                     frame = self.adapter.get_camera_frame(self.adapter.profile.camera_ids[0])
                     region = relative_region(
-                        anchor, self.world.objects[self.target_ref], match[1], frame, step.dest_name
+                        anchor,
+                        self.world.objects[self.target_ref],
+                        match[1],
+                        frame,
+                        step.dest_name,
+                        self.core.skills.params.relative_margin
+                        if self.core.skills.enabled
+                        else 0.05,
                     )
                     self.world.objects[region.object_id] = region
                     self.dest_ref = region.object_id
@@ -286,12 +334,20 @@ class HarnessEngine:
                     phase="place",
                 )["plan_id"]
             elif sid == "PLACE_EXECUTE":
+                meta = self.core.plan_meta.get(self.plan_id, {})
+                if step.action_desc == "planar_push":
+                    if meta.get("feature") != "planar_push":
+                        raise ToolError("EXC_PLAN_MISMATCH")
+                    self._call("exec_gripper", arm_id=self.primary_arm_id, action="close")
                 self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
                 self._call("exec_gripper", arm_id=self.primary_arm_id, action="open")
-                disengage(self)
-                self._lift()
+                if "exit_plan" in meta:
+                    self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=meta["exit_plan"])
+                elif step.action_desc != "planar_push":
+                    disengage(self)
+                    self._lift()
             elif sid == "VERIFY_DONE":
-                if step.action_desc != "pick_place":
+                if step.action_desc not in ("pick_place", "planar_push"):
                     self._call(
                         "verify_physical_state",
                         arm_id=self.primary_arm_id,
@@ -312,7 +368,7 @@ class HarnessEngine:
                 self._mark_recovery_success()
                 step.bound_target = self.target_ref
                 step.bound_dest = self.dest_ref
-                if step.action_desc != "pick_place":
+                if step.action_desc not in ("pick_place", "planar_push"):
                     step.interaction_id = self.world.last_interaction_plan_id
                     step.bound_direction = step.direction or (
                         "open" if step.action_desc == "pull_push" else "press"
@@ -371,10 +427,18 @@ class HarnessEngine:
             )
         if (
             self.world.task_plan
-            and self.world.task_plan[self.step_index].action_desc != "pick_place"
+            and self.world.task_plan[self.step_index].action_desc
+            not in ("pick_place", "planar_push")
             and transition in {"FIND_PLACE", "PLAN_PLACE_PATH"}
         ):
             raise ToolError("EXC_INVALID_TRANSITION", "Interaction steps do not have a place chain")
+        if (
+            self.world.task_plan
+            and self.world.task_plan[self.step_index].action_desc == "planar_push"
+        ):
+            if transition != "FIND_OBJECT":
+                raise ToolError("EXC_INVALID_TRANSITION", "Reobserve before retrying a push")
+            return
         if transition in {"FIND_PLACE", "PLAN_PLACE_PATH"} and not self._is_holding_object():
             raise ToolError(
                 "EXC_OBJECT_DROPPED",
@@ -388,6 +452,13 @@ class HarnessEngine:
             )
 
     def _recover(self, error):
+        # A reset or retry inside an aperture could lift straight through its roof.
+        if (
+            self.state_id == "PLACE_EXECUTE"
+            and self.core.plan_meta.get(self.plan_id, {}).get("feature") == "side_cavity"
+        ) or getattr(error, "code", None) == "EXC_UNCONFIRMED_CONTAINMENT":
+            self.reason = f"{getattr(error, 'code', 'EXC_TOOL_ERROR')}: {error}"
+            return "SAFE_STOP"
         if getattr(error, "code", None) == "EXC_EPISODE_TERMINATED" or getattr(
             self.adapter, "episode_terminated", False
         ):

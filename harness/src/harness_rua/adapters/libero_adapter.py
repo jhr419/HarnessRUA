@@ -83,10 +83,12 @@ class LiberoEnvAdapter(EnvAdapter):
         self._physics_step = super(BDDLBaseDomain, domain).step
         self._action_dim = domain.action_dim
 
+    task_skills_enabled = True
+
     def list_gt_entities(self):
         from .entities import libero_entities
 
-        return libero_entities(self)
+        return libero_entities(self, task_skills=getattr(self, "task_skills_enabled", True))
 
     @property
     def sim(self):
