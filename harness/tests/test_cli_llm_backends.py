@@ -70,7 +70,11 @@ elif backend=='custom':
     assert Path(args[0]).read_text()==payload
 result={'ok':True,'bbox_1000':[250,250,750,750]}
 if os.environ.get('EPISODE_FAKE'):
-    if os.environ['HARNESS_RUA_PURPOSE']=='init_plan':result={'task_plan':[{'step_id':'0','target_name':'red cube','dest_name':'green zone'}]}
+    if os.environ['HARNESS_RUA_PURPOSE']=='agent_decision':
+        if '"status":"success"' in payload:
+            result=dict(thought="Released.",action=dict(kind="finish"),evidence_refs=["current"],alternatives=["retry"],rejected_reasons=["done"])
+        else:
+            result=dict(thought="Transfer.",action=dict(kind="call_tools",calls=[dict(name="pick_place",arguments=dict(target="red cube",destination="green zone"))]))
     elif os.environ['HARNESS_RUA_PURPOSE']=='verify_task':
         result={'verdict':'satisfied','evidence':'The red cube rests in the green zone.'}
     else:
@@ -260,11 +264,11 @@ def test_check_llm_does_not_construct_simulator(monkeypatch, cli_stub, capsys):
 @pytest.mark.parametrize(
     "backend,model,expected_timeout,expected_request",
     [
-        ("codex-cli", None, 240, 120),
-        ("claude-cli", None, 240, 120),
-        ("gemini-cli", None, 240, 120),
-        ("api", "unit", 60, 75),
-        ("scripted", None, 60, 75),
+        ("codex-cli", None, 300, 120),
+        ("claude-cli", None, 300, 120),
+        ("gemini-cli", None, 300, 120),
+        ("api", "unit", 300, 120),
+        ("scripted", None, 300, 120),
     ],
 )
 def test_cli_resolution_and_adaptive_defaults(
@@ -354,4 +358,4 @@ def test_programmatic_episode_has_cli_budget(tmp_path, monkeypatch):
     result = runner.run_single_episode(
         {"job_id": "budget", "model": "codex-cli", "output_dir": str(tmp_path)}
     )
-    assert result["timeout_s"] == 240
+    assert result["timeout_s"] == 300

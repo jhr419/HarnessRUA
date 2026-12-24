@@ -1,4 +1,3 @@
-import json
 import time
 from dataclasses import replace
 
@@ -13,7 +12,6 @@ from harness_rua.core.transform import TransformManager
 from harness_rua.core.types import BBox2D, Pose3D
 from harness_rua.core.world_state import WorldState
 from harness_rua.llm.client import OpenAICompatibleClient, is_infrastructure_error
-from harness_rua.runner.budget import EpisodeBudgetExceeded
 from harness_rua.tools.tier1_core import CoreTools, ToolError, VLMDetection, VLMDetector
 
 WRIST = "robot0_eye_in_hand"
@@ -79,8 +77,7 @@ def test_failed_area_can_be_refined_if_only_choice():
 def test_retry_only_after_new_exclusion_then_project_wrist(tmp_path, reject):
     engine, log = setup_engine(tmp_path, [])
     engine.adapter.profile.camera_ids = ("agentview", WRIST)
-    engine.state_id = "FIND_OBJECT"
-    engine.dispatcher.allowed_tools = engine.states["FIND_OBJECT"].allowed_tools
+
     engine.adapter.get_camera_frame = lambda camera_id: replace(scene_frame(), camera_id=camera_id)
     answers = iter(
         (
@@ -97,12 +94,17 @@ def test_retry_only_after_new_exclusion_then_project_wrist(tmp_path, reject):
 
     engine.core.detector = VLMDetector(Client())
     try:
-        ref = engine._locate("item")
+        for _ in range(1 + reject):
+            with pytest.raises(ToolError, match=".*"):
+                engine.core.perc_detect_target("agentview", "item")
+        assert bool(engine.world.excluded_regions) == reject
+        hit = engine.core.perc_detect_target(WRIST, "item")
+        ref = engine.core.perc_project_3d(
+            WRIST, [hit["bbox"][k] for k in ("u1", "v1", "u2", "v2")], "item"
+        )["object_id"]
         assert engine.world.objects[ref].source_camera == WRIST
         assert engine.world.active_camera == "agentview"
-        assert [
-            e["call"]["arguments"]["camera_id"] for e in log.events if e["type"] == "ToolEvent"
-        ] == ["agentview"] * (1 + reject) + [WRIST, WRIST]
+        assert next(answers, None) is None
     finally:
         log.close()
 
@@ -110,13 +112,12 @@ def test_retry_only_after_new_exclusion_then_project_wrist(tmp_path, reject):
 def test_view_guard_and_context(tmp_path):
     engine, log = setup_engine(tmp_path, [])
     engine.adapter.profile.camera_ids = ("agentview", WRIST)
-    switch = engine.dispatcher.recovery.recov_adjust_view
+    from harness_rua.tools.tier2_recovery import RecoveryTools
+
+    switch = RecoveryTools(engine.core).recov_adjust_view
     try:
-        payload = json.loads(
-            engine.context.rebuild("LLM_RECOVERY", recovery=True)[-1]["content"][0]["text"]
-        )
-        assert payload["available_cameras"] == ["agentview", WRIST]
-        assert payload["active_camera"] == "agentview"
+        assert engine.world.active_camera == "agentview"
+        assert "observe_from" in engine.allowed_tools
         for camera in ("agentview", WRIST):
             if camera == WRIST:
                 switch(camera)
@@ -169,7 +170,7 @@ def test_episode_expiry_is_not_request_timeout(tmp_path):
         client.calls = 3
         result = engine.run()
         assert result["budget_exhausted"] and not result["infra_crash"]
-        assert result["reason"] == str(EpisodeBudgetExceeded())
+        assert result["reason"] == "timeout"
         assert not next(e for e in log.events if e["type"] == "LLMCallEvent")["raw_response"][
             "infra_crash"
         ]

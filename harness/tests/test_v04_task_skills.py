@@ -235,15 +235,16 @@ def test_placement_order_in_engine(tmp_path):
         )
         plan_data = c.plan_motion("arm_0", area.object_id, "place")
         engine.plan_id = plan_data["plan_id"]
-        engine.state_id = "PLACE_EXECUTE"
-        engine.dispatcher.allowed_tools = ("exec_motion", "exec_gripper")
-        engine._execute()
+        from harness_rua.core.release import release
+
+        c.exec_motion("arm_0", engine.plan_id)
+        release(c, "arm_0", "item", engine.plan_id)
         trace = c.adapter.trace
         assert [row[0] for row in trace] == ["motion"] * 4 + ["gripper", "motion", "motion"]
         assert trace[4][1] == 1
         assert trace[5][1].xyz[2] == trace[3][1].xyz[2] < trace[6][1].xyz[2]
         assert trace[5][1].xyz[1] == trace[6][1].xyz[1] < 0.12
-        assert engine._recover(ToolError("COLLISION")) == "SAFE_STOP"
+        assert c.world.objects["item"].status == "released"
     finally:
         log.close()
 

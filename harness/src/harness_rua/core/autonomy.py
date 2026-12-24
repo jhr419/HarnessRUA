@@ -375,6 +375,32 @@ def plan(e, dest, required=None):
         raise ToolError("EXC_PLAN_MISMATCH")
     if grasp and c.gt:
         c.gt.prepare_grasp(e.world.objects[e.target_ref])
+    pid = materialize(
+        c,
+        e.target_ref,
+        dest,
+        cid,
+        candidate,
+        scene.observation_id,
+        session.rows[cid]["provisional_unknown"],
+        start,
+    )
+    meta = c.plan_meta[pid]
+    poses = e.world.cached_plans[pid]
+    for key in ("lift_plan", "exit_plan"):
+        if key in meta:
+            c.gate.seal(meta[key])
+    c.gate.seal(pid)
+    planning.check_progress(e, pid)
+    e.plan_id = pid
+    session.audit("materialized", plan_id=pid, effective=meta, waypoints=poses)
+    return "GRASP_EXECUTE" if grasp else "PLACE_EXECUTE"
+
+
+def materialize(
+    c, target_ref, dest, cid, candidate, observation_id, provisional_unknown=False, start=None
+):
+    grasp = candidate.mode == "predicted"
     nodes = [
         n
         for n in candidate.nodes[1:]
@@ -382,13 +408,13 @@ def plan(e, dest, required=None):
         or n.stage
         in (("approach", "descent") if grasp else ("lift", "rotate", "transfer", "place"))
     ]
-    pid = "joint_" + str(len(e.world.cached_plans))
+    pid = "joint_" + str(len(c.world.cached_plans))
     meta = dict(
         candidate_id=cid,
-        observation_id=scene.observation_id,
-        entity_ref=e.target_ref,
+        observation_id=observation_id,
+        entity_ref=target_ref,
         dest_ref=dest,
-        provisional_unknown=session.rows[cid]["provisional_unknown"],
+        provisional_unknown=provisional_unknown,
         feature="planar_push" if candidate.mode == "push" else "joint_transfer",
         contact_side=candidate.side,
         stages=[n.stage for n in nodes],
@@ -404,21 +430,14 @@ def plan(e, dest, required=None):
         lift = next(n.tcp for n in candidate.nodes if n.stage == "lift")
         c._check_pose(lift)
         meta["lift_plan"] = pid + "_lift"
-        e.world.cached_plans[pid + "_lift"] = [lift]
+        c.world.cached_plans[pid + "_lift"] = [lift]
         c.plan_meta[pid + "_lift"] = dict(stage="lift", candidate_id=cid)
-        c.gate.seal(pid + "_lift")
     if candidate.mode == "measured":
         out = pid + "_exit"
         c._check_pose(candidate.nodes[-1].tcp)
         meta["exit_plan"] = out
-        e.world.cached_plans[out] = [candidate.nodes[-1].tcp]
+        c.world.cached_plans[out] = [candidate.nodes[-1].tcp]
         c.plan_meta[out] = dict(candidate_id=cid, stage="exit")
-    e.world.cached_plans[pid] = poses
+    c.world.cached_plans[pid] = poses
     c.plan_meta[pid] = meta
-    c.gate.seal(pid)
-    if "exit_plan" in meta:
-        c.gate.seal(meta["exit_plan"])
-    planning.check_progress(e, pid)
-    e.plan_id = pid
-    session.audit("materialized", plan_id=pid, effective=meta, waypoints=poses)
-    return "GRASP_EXECUTE" if grasp else "PLACE_EXECUTE"
+    return pid

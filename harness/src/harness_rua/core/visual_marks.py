@@ -60,7 +60,7 @@ def mark(kind, cid, label, lifecycle="transient", **fields):
 class VisualMarks:
     def __init__(self, engine):
         self.engine = engine
-        self.core = engine.core
+        self.core = getattr(engine.adapter, "core", getattr(engine,"core",None))
         self.adapter = engine.adapter
         self.clear()
 

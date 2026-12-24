@@ -7,7 +7,7 @@ from harness_rua.core.engine import HarnessEngine
 from harness_rua.core.event_log import EpisodeEndEvent, EpisodeStartEvent, EventLogger
 from harness_rua.core.transform import TransformManager
 from harness_rua.core.world_state import WorldState
-from harness_rua.llm.client import SYSTEM_PROMPT, ScriptedMockLLMClient
+from harness_rua.llm.client import ScriptedMockLLMClient
 from harness_rua.tools.tier1_core import ColorHeuristicDetector
 
 
@@ -35,24 +35,24 @@ def test_engine_retries_and_recovery(tmp_path, misses, offset):
         events = EventLogger.read(logger.path)
         assert events[0]["type"] == "EpisodeStartEvent"
         assert events[-1]["type"] == "EpisodeEndEvent"
-        assert events[-2]["type"] == "ToolEvent"
-        if not offset:
-            assert result["llm_calls"] <= 3
-            assert not result["recovery_triggers"]
-            assert len([e for e in events if e["type"] == "StateEnterEvent"]) == 9
-        if misses:
-            assert any(e.get("result", {}).get("error") == "EXC_NOT_FOUND" for e in events)
-            messages = engine.context.rebuild("VERIFY_DONE")
-            assert "EXC_NOT_FOUND" not in json.dumps(messages)
+        assert events[-2]["action"] == "end"
+        assert not result["recovery_triggers"]
+        assert not any(e["type"] == "StateEnterEvent" for e in events)
+        assert result["llm_calls"] == 2 + int(bool(misses)) + 2 * int(bool(offset))
+        assert all(msg[0] == client.messages[0][0] for msg in client.messages)
+        for message in client.messages:
+            assert sum(p["type"] == "image_url" for p in message[-1]["content"]) == 2
+        if misses or offset:
+            code = "EXC_EMPTY_GRASP" if offset else "EXC_NOT_FOUND"
+            assert code in json.dumps(client.messages[1])
+            assert code in logger.path.read_text()
+            assert engine.world.failed_attempts
         if offset:
-            assert result["recovery_triggers"] == 1
-            assert result["recovery_successes"] == 1
-            recovery = client.messages[1]
-            assert recovery[0]["content"] == SYSTEM_PROMPT
-            assert sum(p["type"] == "image_url" for p in recovery[-1]["content"]) == 2
-            assert "delta_from_tcp" in json.dumps(recovery)
-            assert "EXC_EMPTY_GRASP" in json.dumps(recovery)
-        assert all(msg[0]["content"] == SYSTEM_PROMPT for msg in client.messages)
+            assert [
+                ev["call"]["name"]
+                for ev in events
+                if ev["type"] == "ToolEvent" and ev["call"]["origin"] == "agent"
+            ] == ["pick_place", "move", "pick_place"]
     finally:
         logger.close()
         adapter.close()

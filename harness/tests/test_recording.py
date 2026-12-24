@@ -136,7 +136,7 @@ def test_bundle_marks_and_retention(tmp_path, mode, policy, monkeypatch):
     assert manifest["video"] is None and not (root / "video.mp4").exists()
     assert (root / "frames.jsonl").exists() == (policy != "none")
     assert (root / "checkpoints/999_END_SUCCESS.png").exists()
-    assert list(root.glob("checkpoints/release_*PLACE_EXECUTE.png"))
+    assert list(root.glob("checkpoints/release_*AGENT.png"))
     events = lines(root / "events.jsonl")
     marks = [
         m
@@ -250,7 +250,7 @@ def test_failed_tool_and_recovery_evidence(tmp_path, monkeypatch):
         if e["type"] == "ExceptionEscalationEvent"
         or (e["type"] == "ToolEvent" and not e["result"]["ok"])
     ]
-    assert {e["type"] for e in errors} == {"ToolEvent", "ExceptionEscalationEvent"}
+    assert {e["type"] for e in errors} == {"ToolEvent"}
     for event in errors:
         assert len(list(root.glob(f"checkpoints/err_E{event['event_index']}_*.png"))) == 1
 

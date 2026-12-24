@@ -214,7 +214,16 @@ def evaluate(scene, plan, p):
         elif np.any(abs(rel[:2]) + extent[:2] > bounds):
             unknown.append("insufficient support footprint")
     blocked = any(s["conflicts"] for s in segments)
-    verdict = "blocked" if blocked else "unknown" if unknown else "feasible"
+    outside = any("workspace" in c["pair"] for s in segments for c in s["conflicts"])
+    verdict = (
+        "unreachable"
+        if outside
+        else "contact_predicted"
+        if blocked
+        else "uncertain"
+        if unknown
+        else "feasible"
+    )
     return dict(
         verdict=verdict,
         unknown_reasons=list(

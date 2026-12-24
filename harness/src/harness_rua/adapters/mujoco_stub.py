@@ -3,12 +3,14 @@
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
+from harness_rua.adapters.agent import RobotAdapter
 from harness_rua.adapters.base import EmbodimentProfile, EnvAdapter
+from harness_rua.core.catalog import Result
 from harness_rua.core.types import ArmState, CameraFrame, ExecStatus, Pose3D
 from harness_rua.platform_setup import configure_mujoco_platform
 
 
-class NativeMuJoCoPickPlaceAdapter(EnvAdapter):
+class NativeMuJoCoPickPlaceAdapter(EnvAdapter, RobotAdapter):
     def __init__(self, worker_rank=0, num_gpus=None, width=256, height=256):
         configure_mujoco_platform(worker_rank, num_gpus)
         import mujoco
@@ -103,6 +105,7 @@ class NativeMuJoCoPickPlaceAdapter(EnvAdapter):
                 self._emit_video_frame()
 
     def reset(self, task_spec=None, seed=0):
+        self.held = None
         self.mj.mj_resetData(self.model, self.data)
         self.data.mocap_pos[0] = [0, -0.18, 0.25]
         self.data.mocap_quat[0] = [1, 0, 0, 0]
@@ -225,3 +228,96 @@ class NativeMuJoCoPickPlaceAdapter(EnvAdapter):
         if self.renderer is not None:
             self.renderer.close()
             self.renderer = None
+
+    def initialize(self, config):
+        self.perception_mode = config.get("mode", "obs")
+
+    def bind(self, tm, world, detector, token, offset):
+        from harness_rua.tools.tier1_core import CoreTools
+
+        self.core = CoreTools(self, tm, world, detector, token)
+        self.offset = offset
+
+    def observe(self):
+        return dict(
+            robot={"held": self.held, "width_mm": self.get_arm_state().gripper_width_m * 1000},
+            scene={},
+            images=[self.get_camera_frame(c).rgb for c in self.profile.camera_ids[:2]],
+        )
+
+    def get_tools(self):
+        return {
+            n: self.perform
+            for n in ("pick_place", "pick", "place", "locate_entity", "check_attachment", "move")
+        }
+
+    def perform(self, name, args, ctx):
+        core = self.core
+        arm = self.profile.arm_ids[0]
+        camera = core.world.active_camera
+
+        def locate(target, role):
+            core.lookup_role = role
+            hit = core.perc_detect_target(camera, target)
+            obj = core.perc_project_3d(
+                camera, [hit["bbox"][k] for k in ("u1", "v1", "u2", "v2")], target
+            )
+            ctx["trace"]("perc_project_3d", obj)
+            return obj["object_id"]
+
+        if name == "check_attachment":
+            return Result(status="success", model_view=self.observe()["robot"])
+        target = args["target"]
+        if name == "locate_entity":
+            return Result(status="success", model_view={"ref": locate(target, "target")})
+        if args.get("strategy") or args.get("candidate_id"):
+            return Result(
+                status="failed", model_view={"error": "Stub supports default strategy only"}
+            )
+        if name == "move":
+            if target != "home" or args.get("destination"):
+                return Result(
+                    status="failed", model_view={"error": "Stub supports move to home only"}
+                )
+            r = core.command("follow_waypoints", arm, [core.home_pose])
+            return Result(
+                status="success" if r.success else "failed",
+                model_view={"status": r.status.value},
+                resolved={"home": core.home_pose.model_dump(mode="json")},
+                measured=r.model_dump(mode="json"),
+                state_updates={"robot_changed": True},
+            )
+        plans = []
+        if name != "place":
+            ref = locate(target, "target")
+            pid = core.plan_motion(arm, ref, "grasp", offset_xyz=list(self.offset))["plan_id"]
+            self.offset = (0.0, 0.0, 0.0)
+            plans.append(pid)
+            ctx["trace"]("plan_motion", dict(plan_id=pid))
+            core.exec_gripper(arm, "open")
+            core.exec_motion(arm, pid)
+            core.capture_grasp_offset(ref)
+            core.exec_gripper(arm, "close")
+            core.lift(arm)
+            core.verify_physical_state(arm_id=arm, camera_id=camera, mode="grasp", target_ref=ref)
+            self.held = ref
+        moved = self.held
+        if name != "pick":
+            if not self.held:
+                return Result(status="failed", model_view={"error": "empty gripper"})
+            dest = locate(args.get("destination", target), "destination")
+            pid = core.plan_motion(arm, dest, "place")["plan_id"]
+            plans.append(pid)
+            ctx["trace"]("plan_motion", dict(plan_id=pid))
+            core.exec_motion(arm, pid)
+            from harness_rua.core.release import release
+
+            release(core, arm, self.held, pid)
+            self.held = None
+        return Result(
+            status="success",
+            model_view={"held": self.held},
+            state_updates={"changed_entities": [moved], "robot_changed": True},
+            resolved={"plans": plans},
+            measured=self.observe()["robot"],
+        )

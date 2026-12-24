@@ -32,7 +32,7 @@ def decision(raw, purpose):
     result = answer(raw)
     if not result:
         return "request_failed", f"{purpose} · No valid decision JSON"
-    parts = []
+    parts = [result["thought"]] if isinstance(result.get("thought"), str) else []
     summary = raw.get("reasoning_summary") or result.get("reasoning_summary")
     if summary:
         parts.extend(str(x) for x in (summary if isinstance(summary, list) else [summary]))

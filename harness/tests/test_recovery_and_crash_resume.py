@@ -12,7 +12,7 @@ from harness_rua.core.world_state import WorldState
 from harness_rua.llm.client import ScriptedMockLLMClient
 from harness_rua.runner.episode_runner import run_single_episode
 from harness_rua.runner.parallel_runner import ParallelRolloutRunner, completed_metrics
-from harness_rua.tools.tier1_core import ColorHeuristicDetector, Detection, ToolError
+from harness_rua.tools.tier1_core import ColorHeuristicDetector, Detection
 
 
 def task_plan():
@@ -36,15 +36,12 @@ def test_holding_recovery_resumes_place_without_opening_or_dropping(tmp_path, il
     adapter = NativeMuJoCoPickPlaceAdapter()
     adapter.profile.arm_ids = ("manipulator_B",)
     logger = EventLogger(tmp_path / "trajectories/held.jsonl")
-    responses = [task_plan()]
+    from test_v06_agent import call, decision, finish
+
+    responses = [decision(call("pick_place", "red cube", destination="green zone"))]
     if illegal_first:
-        responses.append({"tool_calls": [], "transition": "FIND_OBJECT"})
-    responses.append(
-        {
-            "tool_calls": [],  # Re-detect the destination while preserving the physical grasp.
-            "transition": "FIND_PLACE",
-        }
-    )
+        responses.append(decision(call("exec_gripper", "open")))
+    responses.extend([decision(call("place", "green zone")), finish()])
     client = ScriptedMockLLMClient(responses=responses, logger=logger)
     world = WorldState(instruction=adapter.instruction)
     engine = HarnessEngine(adapter, TransformManager(), world, logger, client, DestinationMisses())
@@ -55,19 +52,19 @@ def test_holding_recovery_resumes_place_without_opening_or_dropping(tmp_path, il
     def gripper(arm_id, ratio):
         assert arm_id == "manipulator_B"
         if ratio == 1:
-            opens.append(engine.state_id)
+            opens.append(adapter.held)
         if world.objects and any(o.status == "held" for o in world.objects.values()):
-            assert ratio == 0 or engine.state_id == "PLACE_EXECUTE"
+            assert ratio == 0 or adapter.held is not None
         return original_gripper(arm_id, ratio)
 
     adapter.set_gripper = gripper
     original_complete = client.complete
 
     def complete(messages, purpose="general"):
-        if purpose == "recovery":
-            payload = json.loads(messages[-1]["content"][0]["text"])
-            assert payload["is_holding_object"] is True
-            assert payload["primary_arm_id"] == "manipulator_B"
+        assert purpose == "agent_decision"
+        if adapter.held:
+            payload = json.loads(messages[-1]["content"][2]["text"])
+            assert payload["robot"]["held"] == adapter.held
             height = adapter.data.body("target_cube").xpos[2]
             assert height > 0.15
             physical_holds.append(height)
@@ -78,16 +75,12 @@ def test_holding_recovery_resumes_place_without_opening_or_dropping(tmp_path, il
         result = engine.run()
         assert result["harness_done"] and adapter.evaluate_objective_success(), result
         assert not result["infra_crash"]
-        assert result["recovery_triggers"] == result["recovery_successes"] == 1
-        assert opens == ["GRASP_EXECUTE", "PLACE_EXECUTE"]
-        assert len(physical_holds) == (2 if illegal_first else 1)
-        tool_events = [e for e in logger.events if e["type"] == "ToolEvent"]
-        assert all(
-            e["call"]["arguments"].get("arm_id", "manipulator_B") == "manipulator_B"
-            for e in tool_events
-        )
+        assert not result["recovery_triggers"]
+        assert result["protocol_errors"] == int(illegal_first)
+        assert len(opens) == 2 and opens[0] is None and opens[1]
+        assert len(physical_holds) == 1 + illegal_first
         if illegal_first:
-            assert "preserve the grasp" in json.dumps(client.messages[-1])
+            assert "Unavailable tool" in str(client.messages[2])
     finally:
         logger.close()
         adapter.close()
@@ -110,47 +103,27 @@ def test_retry_attempt_indices_and_initial_failure_pruning(tmp_path):
         events = [e for e in logger.events if e["type"] == "ToolEvent"]
         failed = next(e for e in events if e["result"].get("error") == "EXC_NOT_FOUND")
         assert failed["attempt_idx"] == 0 and not failed["is_l1_retry"]
-        retry = next(
-            e for e in events if e["retry_group"] == failed["retry_group"] and e["result"]["ok"]
-        )
-        assert retry["attempt_idx"] == 1 and retry["is_l1_retry"] and retry["resolved"]
-        assert all(not e["is_l1_retry"] for e in events if e["attempt_idx"] == 0)
-        assert "EXC_NOT_FOUND" not in json.dumps(engine.context.rebuild("VERIFY_DONE"))
+        retry = next(e for e in events if e["call"]["origin"] == "agent" and e["result"]["ok"])
+        assert retry["call"]["request_id"] != failed["call"]["request_id"]
+        assert retry["event_index"] > failed["event_index"]
+        assert "EXC_NOT_FOUND" in str(client.messages[1])
         assert "EXC_NOT_FOUND" in logger.path.read_text()
     finally:
         logger.close()
         adapter.close()
 
 
-def test_recovery_missing_references_are_rejected(tmp_path):
-    adapter = NativeMuJoCoPickPlaceAdapter()
-    logger = EventLogger(tmp_path / "refs.jsonl")
-    engine = HarnessEngine(
-        adapter,
-        TransformManager(),
-        WorldState(),
-        logger,
-        ScriptedMockLLMClient(),
-        ColorHeuristicDetector(),
-    )
-    try:
-        for state in ["PLAN_GRASP_PATH", "PLAN_PLACE_PATH"]:
-            with pytest.raises(ToolError, match="known"):
-                engine._validate_recovery_transition(state)
-        with pytest.raises(ToolError, match="transition"):
-            engine._validate_recovery_transition("DONE")
-        assert set(engine.exceptions["LLM_RECOVERY"].next_states) == {
-            "FIND_OBJECT",
-            "PLAN_GRASP_PATH",
-            "FIND_PLACE",
-            "PLAN_PLACE_PATH",
-        }
-    finally:
-        logger.close()
-        adapter.close()
+def test_missing_references_are_rejected(tmp_path):
+    from test_v06_agent import call, decision, finish, run
+
+    invalid = decision(call("pick", "item", candidate_id="unknown"))
+    e, r = run(tmp_path, [invalid, finish("invalid")])
+    assert not e.adapter.calls and not r["harness_done"]
+    assert "Unknown or stale candidate" in str(e.llm.messages[1])
+    assert any(ev.get("action") == "finish_rejected" for ev in e.logger.events)
 
 
-@pytest.mark.parametrize("failure_stage", ["init_plan", "detect_target"])
+@pytest.mark.parametrize("failure_stage", ["agent_decision", "detect_target"])
 def test_unhandled_api_outage_is_infra_not_policy_failure(tmp_path, monkeypatch, failure_stage):
     from harness_rua.llm import client as client_module
 
@@ -163,9 +136,17 @@ def test_unhandled_api_outage_is_infra_not_policy_failure(tmp_path, monkeypatch,
         def create(**params):
             nonlocal calls
             calls += 1
-            if failure_stage == "init_plan" or calls == 2:
+            if failure_stage == "agent_decision" or calls == 2:
                 raise httpx.ConnectError("injected API transport failure")
-            content = json.dumps(task_plan())
+            content = json.dumps(
+                dict(
+                    thought="Check the item.",
+                    action=dict(
+                        kind="call_tools",
+                        calls=[dict(name="locate_entity", arguments=dict(target="item"))],
+                    ),
+                )
+            )
             return SimpleNamespace(
                 usage=None,
                 choices=[

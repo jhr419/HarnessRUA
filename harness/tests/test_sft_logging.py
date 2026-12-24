@@ -193,4 +193,4 @@ def test_episode_retry_archives_matching_sft_images(tmp_path):
     assert (archived[0].parent.parent / old["image_refs"][0]).read_bytes() == original_png
     new = next(e for e in EventLogger.read(path) if e["type"] == "LLMCallEvent")
     assert (tmp_path / new["image_refs"][0]).read_bytes() != original_png
-    assert new["purpose"] == "init_plan"
+    assert new["purpose"] == "agent_decision"

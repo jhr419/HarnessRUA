@@ -205,7 +205,7 @@ def probe(custom=None):
 
 
 FIELDS = set(
-    "video_policy save_video perception_mode foresight dynamic_review skills_enabled reasoning_skills_enabled autonomous_tools_enabled llm_backend model reasoning_effort base_url llm_cli_bin llm_cli_cmd llm_cli_extra_args timeout_s llm_timeout_s max_turns horizon seed episode_idx suite_module max_completion_tokens".split()
+    "experiment completion video_policy save_video perception_mode foresight dynamic_review skills_enabled reasoning_skills_enabled autonomous_tools_enabled llm_backend model reasoning_effort base_url llm_cli_bin llm_cli_cmd llm_cli_extra_args timeout_s llm_timeout_s max_turns horizon seed episode_idx suite_module max_completion_tokens".split()
 )
 
 
@@ -228,6 +228,15 @@ def prepare(spec):
             for k, v in {**spec, **row}.items()
             if k in FIELDS | {"env", "benchmark", "task_id"}
         }
+        mode = job.get("experiment")
+        if mode is not None:
+            if mode not in ("M00", "M01", "M10", "M11"):
+                raise ValueError("Invalid experiment")
+            for k, flag in zip(("reasoning_skills_enabled", "autonomous_tools_enabled"), mode[1:]):
+                if job.setdefault(k, flag == "1") != (flag == "1"):
+                    raise ValueError("Conflicting experiment flags")
+        if job.get("completion", "agent") != "agent":
+            raise ValueError("Only agent completion is available")
         job.setdefault("video_policy", "all" if job.get("save_video", True) else "none")
         if job["video_policy"] not in ("all", "failures_or_recovery", "none"):
             raise ValueError("Invalid video_policy")

@@ -122,11 +122,8 @@ def test_disengage():
     def call(name, arm_id, plan_id):
         c.adapter.pose = c.world.cached_plans[plan_id][0]
 
-    disengage(
-        SimpleNamespace(
-            core=c, world=c.world, primary_arm_id="arm_0", target_ref="wide", _call=call
-        )
-    )
+    c.exec_motion = lambda arm, pid: call("exec_motion", arm, pid)
+    disengage(c, "wide", "arm_0")
     assert c.adapter.pose.xyz == pytest.approx((0.43, -0.009, 0.36))
     assert [s["stage"] for s in c.plan_meta.values()] == [
         "release_probe",

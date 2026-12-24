@@ -7,7 +7,6 @@ from test_grasp_recovery import setup_engine
 from harness_rua.adapters.base import EmbodimentProfile
 from harness_rua.adapters.libero_adapter import LiberoEnvAdapter
 from harness_rua.core.types import BBox2D, CameraFrame, CancelToken, Pose3D
-from harness_rua.tools.tier1_core import ToolError
 from harness_rua.tools.tier2_recovery import RecoveryTools
 
 
@@ -26,13 +25,12 @@ def test_reset(tmp_path, mode):
         assert result["preserved_grasp"] == (mode == "held")
         assert any(a[0] == "gripper" and a[1] == 1 for a in e.adapter.trace) == (mode != "held")
         if mode == "held":
-            assert e._is_holding_object()
+            assert e.world.objects["item"].status == "held"
             e.core.exec_gripper("arm_0", "open")
-            e.dest_ref = "item"
-            for transition in ("FIND_PLACE", "PLAN_PLACE_PATH"):
-                with pytest.raises(ToolError) as ex:
-                    e._validate_recovery_transition(transition)
-                assert ex.value.code == "EXC_OBJECT_DROPPED"
+            assert (
+                e.world.objects["item"].status == "released"
+                and not e.world.objects["item"].pose_valid
+            )
     finally:
         log.close()
 
@@ -75,7 +73,7 @@ def test_panel(tmp_path, n):
 
 @pytest.mark.parametrize(
     "status,x",
-    [("SUCCESS", 0), ("PREEMPTED", 0.1), ("TIMEOUT", 0.01), ("COLLISION", 0.1), ("UNREACHABLE", 2)],
+    [("SUCCESS", 0), ("PREEMPTED", 0.1), ("TIMEOUT", 0.01), ("TIMEOUT", 0.1), ("UNREACHABLE", 2)],
 )
 def test_measured_telemetry(status, x):
     a = object.__new__(LiberoEnvAdapter)

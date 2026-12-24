@@ -1,0 +1,4 @@
+base: [locate_entity, inspect_view, check_attachment, observe_from, pick_place, pick, place, move, open, close, push, pull, press, turn]
+geometry: [inspect_object_geometry, inspect_region_geometry, propose_candidates, inspect_candidate, check_action_feasibility]
+skills: [search_skills, read_skill]
+disabled: []

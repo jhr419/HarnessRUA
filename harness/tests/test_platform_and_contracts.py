@@ -75,7 +75,8 @@ def test_libero_closed_loop_contract(monkeypatch):
     )
     xyz[:] = [0, 0, 0.2]
     env._step = lambda action: None
-    assert env.follow_waypoints("arm_0", [goal]).status == ExecStatus.COLLISION
+    stalled = env.follow_waypoints("arm_0", [goal])
+    assert stalled.status == ExecStatus.TIMEOUT and stalled.substeps == 40
     env.max_substeps = 1
     assert env.follow_waypoints("arm_0", [goal]).status == ExecStatus.TIMEOUT
 

@@ -167,7 +167,7 @@ def test_one_collision_is_excluded_and_prompt_omits_matrix(tmp_path):
 
     engine.core.detector = VLMDetector(Client())
     try:
-        assert engine._recover(ToolError("COLLISION")) == "FIND_OBJECT"
+        engine.core.exclude_target("item", "COLLISION")
         assert len(engine.world.excluded_regions) == 1
         with pytest.raises(ToolError):
             engine.core.perc_detect_target("agentview", "item")

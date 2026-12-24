@@ -67,8 +67,8 @@ def test_place_and_stale(tmp_path):
         obj.center_pose_world = Pose3D(xyz=(0.95, 0, 0.1))
         with pytest.raises(ToolError) as ex:
             e.core.plan_motion("arm_0", "plate", "place")
-        assert e._recover(ex.value) == "FIND_PLACE"
-        assert obj.status == "stale" and e.dest_ref is None and e.world.excluded_regions
+        assert ex.value.code == "EXC_OUT_OF_WORKSPACE"
+        assert e.world.objects["item"].status == "held" and not e.adapter.trace
     finally:
         log.close()
 

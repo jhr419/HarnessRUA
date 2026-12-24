@@ -117,7 +117,7 @@ def test_near_wall_has_safe_alternate(tmp_path):
     assert direct["object_goal"] == right["object_goal"]
     assert left["entry"] != right["entry"]
     bad = check(q, direct)
-    assert bad["verdict"] == "blocked"
+    assert bad["verdict"] == "contact_predicted"
     assert ["palm", "barrier"] in [c["pair"] for c in bad["segments"][1]["conflicts"]]
     assert check(q, right)["verdict"] == "feasible"
 
@@ -190,7 +190,7 @@ def test_jaw_open_and_only_exit(tmp_path, stage, z):
     s = obstacle(scene(), (0.33, 0.049, z), (0.008, 0.006, 0.006))
     q = api(s, tmp_path, bounds=Bounds(palm_m=(0.055, 0.05, 0.05)))
     report = check(q, candidates(q)[0])
-    assert report["verdict"] == "blocked"
+    assert report["verdict"] == "contact_predicted"
     hits = [r for r in report["segments"] if r["conflicts"]]
     assert hits[0]["stage"] == stage
     assert hits[0]["conflicts"][0]["pair"][0].startswith("finger")
@@ -205,7 +205,7 @@ def test_open_support_and_allowed_contact(tmp_path):
     s = scene().model_copy(update=dict(unknown=("missing cover",)))
     q = api(s, tmp_path)
     r = check(q, candidates(q)[0])
-    assert r["verdict"] == "unknown" and r["next_observation"]
+    assert r["verdict"] == "uncertain" and r["next_observation"]
 
 
 def frame_boxes():
@@ -329,7 +329,7 @@ def test_workspace_and_a2_memory(tmp_path):
     limits = Workspace.capture(core.adapter.profile, core.tm)
     q = api(s.model_copy(update=dict(workspace=limits)), tmp_path)
     report = check(q, candidates(q)[0])
-    assert report["verdict"] == "blocked"
+    assert report["verdict"] == "unreachable"
     assert any(
         c["pair"] == ["tcp", "workspace"] for r in report["segments"] for c in r["conflicts"]
     )
@@ -451,7 +451,7 @@ def test_same_tilted_support_opposite_end_changes_verdict(tmp_path):
     first, other = candidates(q, limit=2)
     assert first["object_goal"]["xyz"] == pytest.approx(other["object_goal"]["xyz"])
     assert check(q, first)["verdict"] == "feasible"
-    assert check(q, other)["verdict"] == "blocked"
+    assert check(q, other)["verdict"] == "contact_predicted"
 
 
 def test_all_queries_leave_controller_state_unchanged(tmp_path):

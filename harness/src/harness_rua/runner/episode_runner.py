@@ -20,16 +20,14 @@ def run_single_episode(job_cfg: dict) -> dict:
     from harness_rua.llm.spec import resolve_job_spec
     from harness_rua.runner.budget import episode_deadline, episode_working_directory
 
-    spec = resolve_job_spec(job_cfg)
+    resolve_job_spec(job_cfg)
     job_cfg = dict(
         job_cfg,
-        timeout_s=job_cfg.get("timeout_s")
-        if job_cfg.get("timeout_s") is not None
-        else (240.0 if spec.backend.endswith("-cli") else 60.0),
+        timeout_s=job_cfg.get("timeout_s") if job_cfg.get("timeout_s") is not None else (300.0),
     )
     job_cfg = dict(job_cfg, output_dir=str(Path(job_cfg["output_dir"]).resolve()))
     runtime_dir = Path(job_cfg["output_dir"]) / "runtime" / job_cfg["job_id"]
-    with episode_deadline(job_cfg.get("timeout_s", 60)):
+    with episode_deadline(job_cfg.get("timeout_s", 300)):
         with episode_working_directory(runtime_dir):
             return _run_single_episode(job_cfg)
 
@@ -206,8 +204,6 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         else:
             raise ValueError(f"Unknown environment {env_name}")
 
-        from harness_rua.tools.registry import tool_schemas
-
         skills = job_cfg.get("skills_enabled", setting("SKILLS", "1") != "0")
         reasoning = job_cfg.get("reasoning_skills_enabled", setting("REASONING_SKILLS", "0") == "1")
         autonomous = job_cfg.get(
@@ -237,9 +233,11 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             instruction=adapter.instruction,
             embodiment=adapter.profile.model_dump(mode="json"),
             cameras=list(adapter.profile.camera_ids),
-            tools_schema=tool_schemas(),
+            tools_schema=[],
         )
         bundle.save()
+        if hasattr(adapter, "initialize"):
+            adapter.initialize(job_cfg)
         adapter.perception_mode = mode
         initial = adapter.reset(seed=job_cfg.get("seed", 0))
         origin = adapter.get_arm_state().tcp_pose_world.timestamp
@@ -274,7 +272,7 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         client = create_llm_client(job_cfg, logger=logger, start_monotonic=start)
         detector = ColorHeuristicDetector() if mock else VLMDetector(client)
         world = WorldState(instruction=adapter.instruction)
-        remaining = job_cfg.get("timeout_s", 60) - (time.monotonic() - start)
+        remaining = job_cfg.get("timeout_s", 300) - (time.monotonic() - start)
         if remaining <= 0:
             raise EpisodeBudgetExceeded()
         engine = HarnessEngine(
@@ -284,15 +282,20 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             logger,
             client,
             detector,
-            max_turns=job_cfg.get("max_turns", 80),
+            max_turns=job_cfg.get("max_turns", 40),
             timeout_s=remaining,
             reasoning_skills_enabled=reasoning,
             autonomous_tools_enabled=autonomous,
-            foresight=job_cfg.get("foresight", True),
-            dynamic_review=job_cfg.get("dynamic_review", True) and not mock,
+            experiment=job_cfg.get("experiment"),
         )
         evidence.visual = VisualMarks(engine)
-        engine.core.skills.enabled = skills
+        bundle.manifest.update(
+            tools_schema=engine.schemas(),
+            experiment=engine.mode,
+            completion="agent",
+            evidence_index="evidence/index.jsonl",
+        )
+        bundle.save()
         if live:
             live.attach(engine, bundle)
         if hasattr(client, "cancel_token"):
@@ -300,12 +303,6 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         summary.update(engine.run())
         if live:
             live.gate("finished")
-        if env_name == "libero" and summary["harness_done"]:
-            # Keep the physical settling interval identical across retention modes.
-            with video.lock:
-                video.state_id = "FINAL_HOLD"
-            engine.core.gate.tool = {"name": "final_hold"}
-            engine.core.command("hold_position", 1.0)
     except Exception as exc:
         traceback.print_exc()
         if isinstance(exc, EpisodeBudgetExceeded):
@@ -316,7 +313,7 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
     finally:
         if adapter is not None:
             try:
-                summary["objective_success"] = adapter.evaluate_objective_success()
+                score_episode(adapter, summary, env_name)
             except Exception as exc:
                 traceback.print_exc()
                 summary["objective_error"] = str(exc)
@@ -340,6 +337,9 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         )
         summary["judge_disagreement"] = (
             (summary["harness_done"] != summary["objective_success"]) if comparable else None
+        )
+        summary["joint_result"] = joint_result(
+            summary["harness_done"], summary["objective_success"], comparable
         )
         # Retain the historical, directional field for existing readers.
         summary["false_positive"] = (
@@ -392,3 +392,30 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         logger.close()
         bundle.finish(summary, logger.events)
     return summary
+
+
+def joint_result(harness, objective, available=True):
+    if not available or objective is None:
+        return "UNAVAILABLE"
+    if harness and objective:
+        return "BOTH_SUCCESS"
+    if harness:
+        return "HARNESS_ONLY"
+    if objective:
+        return "BENCHMARK_ONLY"
+    return "BOTH_FAILED"
+
+
+def score_episode(adapter, summary, env_name):
+    if env_name == "libero" and hasattr(adapter, "_step_count"):
+        stamp = dict(
+            control_step=adapter._step_count,
+            sim_time_s=adapter.get_arm_state().tcp_pose_world.timestamp,
+        )
+        finish = summary.get("finish_observation") or {}
+        aligned = all(finish.get(k) == v for k, v in stamp.items())
+        summary.update(
+            score_observation=dict(id=finish.get("id") if aligned else None, **stamp),
+            finish_aligned=aligned if finish else None,
+        )
+    summary["objective_success"] = adapter.evaluate_objective_success()

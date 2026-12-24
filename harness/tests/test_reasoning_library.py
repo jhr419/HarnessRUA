@@ -5,45 +5,20 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from test_grasp_recovery import setup_engine
+from test_v06_agent import ScriptedAdapter, call, decision, finish
+from test_v06_agent import run as rollout
 
-from harness_rua.core.experience import ROOT, Experience, library
-from harness_rua.core.planning import consult
+from harness_rua.core.experience import ROOT, library
+from harness_rua.core.working_set import Reading
 from harness_rua.llm.cli_backends import CodexCLIClient
-from harness_rua.llm.client import OpenAICompatibleClient, image_part
+from harness_rua.llm.client import OpenAICompatibleClient
 from harness_rua.runner.system_api import prepare
-from harness_rua.tools.tier1_core import ToolError
 
-PLAN = dict(task_plan=[dict(step_id="0", target_name="item", dest_name="surface")])
+PLAN = finish()
 
 
 def read(section):
-    return {"read_skill": {"id": "constrained-placement", "section": section}}
-
-
-@pytest.fixture
-def engine(tmp_path):
-    e, log = setup_engine(tmp_path, [])
-    e.experience = Experience()
-    e.world.instruction = "place item in rack"
-    yield e
-    log.close()
-
-
-def ask(e):
-    return consult(
-        e,
-        [
-            dict(
-                role="user",
-                content=[
-                    dict(type="text", text=e.world.instruction),
-                    image_part(np.zeros((6, 6, 3), dtype=np.uint8)),
-                ],
-            )
-        ],
-        "init_plan",
-    )
+    return decision(call("read_skill", skill="constrained-placement", section=section))
 
 
 @pytest.mark.parametrize(
@@ -55,13 +30,27 @@ def ask(e):
     ],
 )
 @pytest.mark.parametrize("backend", ["api", "cli"])
-def test_transport(engine, backend, instruction, expected, monkeypatch):
-    engine.world.instruction = instruction
+def test_transport(tmp_path, backend, instruction, expected, monkeypatch):
+    from harness_rua.core.engine import HarnessEngine
+    from harness_rua.core.event_log import EventLogger
+    from harness_rua.core.world_state import WorldState
+
+    adapter = ScriptedAdapter()
+    adapter.images = [np.zeros((6, 6, 3), dtype=np.uint8)]
+    engine = HarnessEngine(
+        adapter,
+        None,
+        WorldState(instruction=instruction),
+        EventLogger(tmp_path / "events.jsonl"),
+        None,
+        experiment="M10",
+    )
     sent = []
     if backend == "api":
         client = OpenAICompatibleClient(model="unit", api_key="test", logger=engine.logger)
 
         def capture(**kw):
+            assert "tools" not in kw
             sent.append(kw["messages"])
             return NS(
                 choices=[NS(message=NS(content=json.dumps(PLAN), tool_calls=None))],
@@ -81,50 +70,41 @@ def test_transport(engine, backend, instruction, expected, monkeypatch):
 
         monkeypatch.setattr(client, "_run", run)
     engine.llm = client
-    assert ask(engine) == PLAN and len(sent) == 1
-    event = next(e for e in engine.logger.events if e["type"] == "LLMCallEvent")
-    assert len(event["image_refs"]) == 1
-    for key in engine.experience.entries:
-        body = engine.experience.texts[key, "main"]
-        for s in [sent[0], event["raw_response"]["rendered_prompt"]]:
-            if backend == "api" and isinstance(s, str):
-                s = json.loads(s)
-            assert (
-                json.dumps(body)[1:-1]
-                in (s if isinstance(s, str) else s[-1]["content"][-1]["text"])
-            ) == (key in ("plan-from-release", expected))
+    try:
+        assert engine.run()["harness_done"] and len(sent) == 1
+        event = next(e for e in engine.logger.events if e["type"] == "LLMCallEvent")
+        assert len(event["image_refs"]) == 1
+        for key in engine.reading.entries:
+            body = json.dumps(engine.reading.texts[key, "main"], ensure_ascii=False)[1:-1]
+            for data in [sent[0], event["raw_response"]["rendered_prompt"]]:
+                if backend == "api":
+                    if isinstance(data, str):
+                        data = json.loads(data)
+                    data = data[0]["content"]
+                assert (body in data) == (key in ("plan-from-release", expected))
+    finally:
+        engine.logger.close()
 
 
-def test_read_and_deny(engine):
-    engine.llm.responses = [read("playbook"), PLAN]
-    assert ask(engine) == PLAN
-    assert len(engine.llm.messages) == 2
-    assert "blocked end" in str(engine.llm.messages[-1])
-    assert not Experience().history
-    for section in ("playbook", "results", "../escape"):
-        engine.llm.responses = [read(section)]
-        with pytest.raises(ToolError, match="SKILL_READ"):
-            ask(engine)
+def test_read_and_deny(tmp_path):
+    e, r = rollout(tmp_path, [read("playbook"), read("playbook"), read("../escape"), finish()])
+    assert "blocked end" in str(e.llm.messages[1])
+    assert "cache_ref" in str(e.llm.messages[2])
+    assert e.builder.history[-1]["status"] == ["error"] and r["harness_done"]
+    assert len(e.reading.delivered) == len(e.reading.initial) + 1
 
 
-def test_limits(engine):
-    engine.llm.responses = [
-        read("playbook"),
-        read("experience"),
-        {"read_skill": {"id": "push-access", "section": "main"}},
-    ]
-    with pytest.raises(ToolError, match="SKILL_READ"):
-        ask(engine)
-    engine.experience = Experience(limit=520)
-    engine.llm.responses = [PLAN]
-    ask(engine)
-    assert "Compare grasp locations" not in str(engine.llm.messages[-1])
-    engine.experience = Experience(capabilities=())
-    with pytest.raises(ToolError, match="SKILL_CONTEXT"):
-        ask(engine)
-    engine.experience = None
-    engine.llm.responses = [PLAN]
-    assert ask(engine) == PLAN and "read_skill" not in str(engine.llm.messages[-1])
+def test_limits(tmp_path):
+    e, r = rollout(
+        tmp_path, [read("playbook"), read("experience"), read("main"), read("experience"), finish()]
+    )
+    assert e.reads == 3 and r["protocol_errors"] == 1 and len(e.reading.initial) <= 3
+    e, r = rollout(tmp_path / "disabled", [read("main"), finish()], mode="M00")
+    assert (
+        r["protocol_errors"] == 1
+        and not e.reading.entries
+        and "read_skill(" not in e.builder.prefix
+    )
 
 
 @pytest.mark.parametrize("problem", ["cycle", "version", "escape", "missing", "duplicate"])
@@ -135,7 +115,7 @@ def test_bad_package(tmp_path, problem):
     if problem == "cycle":
         main.write_text(main.read_text().replace("  cues:", "  children: [push-access]\n  cues:"))
     if problem == "version":
-        main.write_text(main.read_text().replace("0.1.0", "x"))
+        main.write_text(main.read_text().replace('version: "0.1.1"', 'version: "x"'))
     if problem == "escape":
         main.unlink()
         main.symlink_to(Path(ROOT) / "push-access/SKILL.md")
@@ -156,20 +136,19 @@ def test_jobs():
         prepare({k: 1, "jobs": jobs})
 
 
-def test_visible_scene_only(engine):
-    engine.world.instruction = "place item on ledge"
-    evidence = {
-        "entities": {"ledge_region": {"kind": "support_region", "size": [0.25, 0.03, 0.02]}}
-    }
-    msg = [dict(role="user", content=[dict(type="text", text=json.dumps(evidence))])]
-    assert engine.experience.rank(engine, msg)["constrained-placement"]["score"] == 1
-    assert not engine.experience.rank(engine, [{"content": []}])["constrained-placement"]["score"]
+def test_visible_scene_only():
+    assert (
+        Reading("place item on ledge", ["elongated_support"], True).scores["constrained-placement"]
+        == 1
+    )
+    assert not Reading("place item on ledge", [], True).scores["constrained-placement"]
 
 
-def test_first_call_and_stop(engine):
-    engine.llm.responses = [dict(decision="stop", reason="unknown")]
-    assert not engine.run()["harness_done"]
-    assert engine.llm.calls == 1 and engine.dispatcher.total_calls == 0
+def test_first_call_and_stop(tmp_path):
+    stop = finish()
+    stop["action"]["kind"] = "stop"
+    e, r = rollout(tmp_path, [stop])
+    assert r["reason"] == "stop" and e.llm.calls == 1 and not e.total_calls
 
 
 def test_cli_precedence(monkeypatch, tmp_path):
@@ -203,14 +182,19 @@ def test_parallel_reasoning_isolation(tmp_path):
         events = EventLogger.read(tmp_path / "trajectories" / (job["job_id"] + ".jsonl"))
         enabled = job["reasoning_skills_enabled"]
         assert events[0]["config"]["reasoning_skills_enabled"] is enabled
-        assert any(e.get("action") == "skill_context" for e in events) is enabled
+        assert (
+            any(e.get("action") == "start" and e["details"]["delivered"] for e in events) is enabled
+        )
         assert events[-1]["type"] == "EpisodeEndEvent"
 
 
-def test_recovery_experience_from_contact(engine):
-    engine.world.failure_memory.append({"error": "COLLISION"})
-    engine.llm.responses = [dict(decision="stop")]
-    consult(engine, [dict(role="user", content=[dict(type="text", text="current")])], "recovery")
-    assert engine.llm.calls == 1
-    assert "Observed failure" in str(engine.llm.messages[-1])
-    assert not engine.experience.rounds
+def test_recovery_experience_from_contact(tmp_path):
+    from harness_rua.core.catalog import Result
+
+    a = ScriptedAdapter([Result(status="failed", model_view={"error": "COLLISION"})])
+    e, r = rollout(tmp_path, [decision(call("place", "slot")), read("experience"), finish()], a)
+    assert (
+        "COLLISION" in str(e.llm.messages[1])
+        and ("constrained-placement", "experience") in e.reading.delivered
+    )
+    assert e.llm.calls == 3

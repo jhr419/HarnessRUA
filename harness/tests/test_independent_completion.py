@@ -4,12 +4,10 @@ from unittest.mock import Mock
 
 import pytest
 from test_contact_and_placement import setup_core
-from test_grasp_recovery import setup_engine
 from test_non_pickplace_actions import tracked
 
-from harness_rua.core import completion
 from harness_rua.core.types import Pose3D
-from harness_rua.tools.tier1_core import ToolError, VLMDetector
+from harness_rua.tools.tier1_core import ToolError
 
 
 @pytest.mark.parametrize("feature", ["narrow_slot_insert", "side_cavity"])
@@ -46,38 +44,22 @@ def test_mesh_and_contact_independent_of_asset_origin(feature):
 
 
 @pytest.mark.parametrize(
-    "verdict,expected",
-    [("satisfied", True), ("unsatisfied", False), ("uncertain", False), ("yes", False)],
+    "ref,held,expected",
+    [
+        ("current", None, True),
+        ("missing", None, False),
+        ("current", "item", False),
+        ("e1", None, True),
+    ],
 )
-def test_terminal_semantics_uses_only_observations(tmp_path, verdict, expected):
-    e, log = setup_engine(tmp_path, [])
-    try:
-        e.llm = Mock()
-        e.llm.complete.return_value = {"verdict": verdict, "evidence": "The item is visible."}
-        e.core.detector = VLMDetector(e.llm)
-        e.core.initial_scene_rgb = e.adapter.get_camera_frame("agentview").rgb
-        e.adapter.evaluate_objective_success = Mock(side_effect=AssertionError)
-        step = e.world.task_plan[0]
-        step.bound_target = "item"
-        e.verification_evidence["item"] = completion.measurements(
-            dict(stable_contact=True, body_origin=[0.0, 0.0, 0.0], objective_success=False)
-        )
-        assert not completion.confirm(e)
-        e.world.verified_done = True
-        assert not completion.confirm(e)
-        e.llm.complete.assert_not_called()
-        step.completed = True
-        assert completion.confirm(e) is expected
-        assert e.physical_success and e.world.verified_done is expected
-        assert e.semantic_review["verdict"] == ("uncertain" if verdict == "yes" else verdict)
-        call = e.llm.complete.call_args
-        assert call.kwargs["purpose"] == "verify_task"
-        content = call.args[0][0]["content"]
-        assert len(content) == 2 + len(e.adapter.profile.camera_ids)
-        text = content[0]["text"]
-        assert e.world.instruction in text and "stable_contact" in text
-        assert "body_origin" not in text and "objective_success" not in text
-        e.adapter.evaluate_objective_success.assert_not_called()
-        assert log.events[-1]["type"] == "DecisionEvent"
-    finally:
-        log.close()
+def test_terminal_semantics_uses_only_observations(tmp_path, ref, held, expected):
+    from test_v06_agent import ScriptedAdapter, finish, run
+
+    a = ScriptedAdapter()
+    a.robot["held"] = held
+    a.evaluate_objective_success = Mock(side_effect=AssertionError)
+    e, r = run(tmp_path, [finish(ref)], a)
+    assert r["harness_done"] is expected
+    assert r["llm_calls"] == 1 + (not expected)
+    assert "objective_success" not in str(e.llm.messages)
+    a.evaluate_objective_success.assert_not_called()

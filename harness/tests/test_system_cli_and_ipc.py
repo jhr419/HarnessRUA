@@ -149,7 +149,7 @@ def test_live(tmp_path):
 
         assert request("manifest")["skills_enabled"] is False
         assert control("pause")["gate_state"] == "paused"
-        assert control("step_state")["state_id"] == "FIND_OBJECT"
+        assert request("snapshot")["state_id"] == "AGENT"
         assert control("step_tool")["breakpoint"] == "tool"
         frame = request("camera/agentview")
         depth = zlib.decompress(base64.b64decode(frame["depth_mm_zlib_base64"]))
@@ -158,12 +158,17 @@ def test_live(tmp_path):
             base64.b64decode(frame["rgb_jpeg_base64"]).startswith(b"\xff\xd8") and frame["overlays"]
         )
         call = dict(name="exec_gripper", arguments=dict(arm_id="arm_0", action="open"))
-        assert request("invoke", call)["error"] == "EXC_UNAUTHORIZED_TOOL"
-        assert request("invoke", dict(call, bypass_state_guard=True))["ok"]
+        from urllib.error import HTTPError
+
+        for bypass in [True, False]:
+            with pytest.raises(HTTPError, match="400"):
+                request("invoke", dict(call, bypass_state_guard=bypass))
+        assert request("invoke", dict(name="check_attachment", arguments={}))["status"] == "success"
+        assert control("step_state")["state_id"] == "AGENT"
         assert control("estop")["gate_state"] == "estop"
         assert control("clear_estop")["gate_state"] == "paused"
         assert control("reset")["episode_uid"] != ready["episode_uid"]
-        assert request("snapshot")["state_id"] == "INIT"
+        assert request("snapshot")["state_id"] == "AGENT"
         assert control("shutdown")["ok"]
         assert p.wait(10) == 0
     finally:
@@ -263,8 +268,7 @@ def test_settlement_release_sequence(tmp_path):
         c.world.objects["dest"] = tracked("dest", (0.2, 0.1, 0.05))
         e.plan_id = c.plan_motion("arm_0", "dest", "place")["plan_id"]
         poses = c.world.cached_plans[e.plan_id]
-        e.state_id = e.dispatcher.state_id = "PLACE_EXECUTE"
-        e.dispatcher.allowed_tools = e.states[e.state_id].allowed_tools
+
         c.gt = SimpleNamespace(live=lambda obj: dict(pose_world=obj.pose_world))
         c.plan_meta[e.plan_id]["support_owner"] = "surface"
         a = c.adapter
@@ -287,7 +291,10 @@ def test_settlement_release_sequence(tmp_path):
             return follow(arm_id, waypoints, token)
 
         a.follow_waypoints = execute
-        assert e._execute() == "VERIFY_DONE"
+        from harness_rua.core.release import release
+
+        assert c.exec_motion("arm_0", e.plan_id)["settled_on_support"]
+        release(c, "arm_0", "item", e.plan_id)
         assert item.status == "released"
         assert [t[0] for t in a.trace] == ["gripper", "motion", "motion", "motion"]
         assert a.trace[0][1] == 1

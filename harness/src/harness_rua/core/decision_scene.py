@@ -23,7 +23,16 @@ def snapshot(e, dest=None):
     workspace = Workspace.capture(c.adapter.profile, c.tm)
     steps = ()
     target = e.target_ref
-    if dest and target and w.task_plan:
+    if dest and target and getattr(e, "operation", None):
+        steps = (
+            Step(
+                ref="intent",
+                target=target,
+                dest=dest,
+                action="planar_push" if e.operation == "push" else "pick_place",
+            ),
+        )
+    elif dest and target and w.task_plan:
         task = w.task_plan[e.step_index]
         steps = (Step(ref=task.step_id, target=target, dest=dest, action=task.action_desc),)
     common = dict(steps=steps, scene_version=w.scene_version, workspace=workspace)
@@ -49,7 +58,7 @@ def snapshot(e, dest=None):
             boxes,
             regions=[dest or e.dest_ref],
             state=state,
-            bundle_root=c.gate.root,
+            bundle_root=e.root if hasattr(e, "root") else c.gate.root,
             **common,
         )
     else:

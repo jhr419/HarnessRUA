@@ -165,7 +165,10 @@ def held_offset(core, tracked, tcp, camera_id, prior):
             ]
         )
     )
+    core.attachment_views = []
     for view in views:
+        audit = dict(source=view, uncertainty="invalid calibration")
+        core.attachment_views.append(audit)
         frame = core.adapter.get_camera_frame(view)
         if (
             frame.camera_id != view
@@ -178,6 +181,7 @@ def held_offset(core, tracked, tcp, camera_id, prior):
         core.focus_camera, core.focus_anchor = view, anchor
         desc = render("verify_held", tracked_label=tracked.label, anchor=anchor)
         detection = core.detector.detect(frame, desc, purpose="verify_held")
+        audit.update(confidence=detection.confidence, uncertainty="no reliable detection or depth")
         if not detection.found or detection.bbox is None or detection.confidence < 0.3:
             if "multiple" in detection.note.lower():
                 break
@@ -195,6 +199,12 @@ def held_offset(core, tracked, tcp, camera_id, prior):
         if fit:
             center = center.model_copy(update=dict(xyz=(*fit, center.xyz[2])))
         measured = core.tm.transform_pose(center, "ee_tcp")
+        audit.update(
+            measured=measured.model_dump(mode="json"),
+            delta_m=np.subtract(measured.xyz, prior.xyz).tolist() if prior else None,
+            uncertainty="RGB-D center estimate",
+            rim_fit=fit is not None,
+        )
         if prior is None:
             return measured
         delta = np.subtract(measured.xyz, prior.xyz)

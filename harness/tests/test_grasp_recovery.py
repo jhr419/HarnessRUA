@@ -30,6 +30,8 @@ def setup_engine(tmp_path, responses):
     engine = HarnessEngine(
         adapter, TransformManager(), world, logger, llm, ColorHeuristicDetector()
     )
+    engine.tm = TransformManager()
+    engine.core = CoreTools(adapter, engine.tm, world, ColorHeuristicDetector(), engine.token)
     engine.target_ref = "item"
     return engine, logger
 
@@ -53,20 +55,17 @@ def test_argument_errors_are_distinct_from_execution_value_error(tmp_path):
 
 
 def test_terminal_episode_stops_before_recovery_llm(tmp_path):
-    engine, logger = setup_engine(tmp_path, [])
-    engine.state_id = "GRASP_EXECUTE"
-    engine.plan_id = "plan_0"
-    engine.world.cached_plans["plan_0"] = [Pose3D(xyz=(0, 0, 0.2))]
+    from test_v06_agent import call, decision, finish
 
-    def terminate(*a, **k):
-        raise ToolError("EXC_EPISODE_TERMINATED", "Simulator episode horizon reached")
+    engine, logger = setup_engine(tmp_path, [decision(call("move", "back")), finish()])
 
-    engine.adapter.follow_waypoints = terminate
+    def terminate(*a):
+        raise ToolError("EXC_EPISODE_TERMINATED")
+
+    engine.handlers["move"] = terminate
     try:
-        result = engine.run()
-        assert engine.state_id == "SAFE_STOP"
-        assert result["llm_calls"] == 0 and result["recovery_triggers"] == 0
-        assert not result["infra_crash"]
+        r = engine.run()
+        assert r["reason"] == "cancelled" and r["llm_calls"] == 1 and not r["infra_crash"]
     finally:
         logger.close()
 
@@ -111,27 +110,20 @@ def test_reach_gate_and_radial_reset():
     assert motions[-1].xyz == core.home_pose.xyz
 
 
-def test_empty_plan_recovery_is_rejected(tmp_path):
-    responses = [{"tool_calls": [], "transition": "PLAN_GRASP_PATH"}] * 3
-    engine, logger = setup_engine(tmp_path, responses)
-    try:
-        assert engine._recover(ToolError("COLLISION")) == "SAFE_STOP"
-        assert engine.llm.calls == 3
-        assert "Empty tool_calls" in engine.reason
-    finally:
-        logger.close()
+def test_empty_call_rejected(tmp_path):
+    from test_v06_agent import decision, run
+
+    e, result = run(tmp_path, [decision(), decision()])
+    assert result["reason"] == "protocol_error" and result["llm_calls"] == 2 and not e.adapter.calls
 
 
-def test_empty_redetect_invalidates_cache_and_cannot_repeat(tmp_path):
-    responses = [{"tool_calls": [], "transition": "FIND_OBJECT"}] * 4
-    engine, logger = setup_engine(tmp_path, responses)
-    try:
-        assert engine._recover(ToolError("COLLISION")) == "FIND_OBJECT"
-        assert engine.world.objects["item"].status == "stale"
-        engine.target_ref = "item"
-        assert engine._recover(ToolError("COLLISION")) == "SAFE_STOP"
-    finally:
-        logger.close()
+def test_redetect_requires_new_observation(tmp_path):
+    from test_v06_agent import call, decision, finish, run
+
+    q = decision(call("locate_entity", "item"))
+    e, r = run(tmp_path, [q, q, decision(call("observe_from", "item")), q, finish()])
+    assert [n for n, _ in e.adapter.calls] == ["locate_entity", "observe_from", "locate_entity"]
+    assert r["harness_done"]
 
 
 def test_failed_box_reaches_vlm_as_negative_hint(tmp_path):
@@ -150,7 +142,7 @@ def test_failed_box_reaches_vlm_as_negative_hint(tmp_path):
 
     engine.core.detector = VLMDetector(Client())
     try:
-        assert engine._recover(ToolError("EXC_OUT_OF_WORKSPACE")) == "FIND_OBJECT"
+        engine.core.exclude_target("item", "EXC_OUT_OF_WORKSPACE")
         with pytest.raises(ToolError):
             engine.core.perc_detect_target("agentview", "item")
     finally:

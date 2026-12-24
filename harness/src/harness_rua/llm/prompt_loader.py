@@ -29,6 +29,8 @@ def task_guidance(name):
 
 
 def system_for(purpose):
+    if purpose == "agent_decision":
+        return render("agent")
     parts = [render("system")]
     if purpose in {"init_plan", "recovery", "scene_review", "candidate_selection"}:
         parts.append(render(purpose))

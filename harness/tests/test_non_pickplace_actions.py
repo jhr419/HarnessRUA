@@ -8,13 +8,11 @@ import pytest
 from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
+from harness_rua.adapters.agent import ScriptedAdapter
 from harness_rua.adapters.base import EmbodimentProfile
-from harness_rua.core.engine import HarnessEngine
-from harness_rua.core.event_log import EventLogger
 from harness_rua.core.transform import TransformManager
 from harness_rua.core.types import ArmState, CameraFrame, ExecStatus, ExecutionResult, Pose3D
 from harness_rua.core.world_state import TaskStep, TrackedObject3D, WorldState
-from harness_rua.llm.client import ScriptedMockLLMClient
 from harness_rua.tools.registry import tool_schemas
 from harness_rua.tools.tier1_core import (
     ColorHeuristicDetector,
@@ -33,10 +31,11 @@ def raises_code(code):
     assert caught.value.code == code
 
 
-class RecordingAdapter:
+class RecordingAdapter(ScriptedAdapter):
     """Records commanded poses/gripper state without simulating contact physics."""
 
     def __init__(self):
+        super().__init__()
         self.profile = EmbodimentProfile()
         self.pose = Pose3D(xyz=(0, -0.18, 0.25))
         self.width = 0.09
@@ -263,78 +262,25 @@ def test_vlm_verification_receives_before_after_and_separate_purpose(core):
 
 
 @pytest.mark.parametrize(
-    "phase,direction,target",
-    [
-        ("pull_push", "open", "middle drawer handle"),
-        ("press_turn", "turn", "stove knob"),
-    ],
+    "direction,target", [("open", "middle drawer handle"), ("turn", "stove knob")]
 )
 @pytest.mark.parametrize("compound", [False, True])
-def test_init_multistep_parsing_and_ordered_routes(tmp_path, phase, direction, target, compound):
-    steps = [{"step_id": "0", "action_desc": phase, "target_name": target, "direction": direction}]
+def test_multistep_order(tmp_path, direction, target, compound):
+    from test_v06_agent import call, decision, finish, run
+
+    script = [
+        decision(
+            call(direction, target), plan_notes=[direction, "store"] if compound else [direction]
+        )
+    ]
     if compound:
-        steps.append({"step_id": "1", "target_name": "bowl", "dest_name": "opened drawer"})
-    client = ScriptedMockLLMClient(responses=[{"task_plan": steps}])
-    adapter = RecordingAdapter()
-    logger = EventLogger(tmp_path / "route.jsonl")
-    world = WorldState(instruction="open the middle drawer and put the bowl inside")
-    engine = HarnessEngine(
-        adapter, TransformManager(), world, logger, client, ColorHeuristicDetector()
+        script.append(decision(call("pick_place", "bowl", destination="drawer")))
+    e, r = run(tmp_path, [*script, finish()], RecordingAdapter())
+    assert r["harness_done"] and [n for n, _ in e.adapter.calls] == [direction] + (
+        ["pick_place"] if compound else []
     )
-    # Routing unit test: physical contracts are exercised independently above and in integration tests.
-    modes = []
-    original_call = engine._call
-
-    def call(name, **kwargs):
-        if name == "verify_physical_state":
-            modes.append(kwargs["mode"])
-            world.verified_done = kwargs["mode"] != "grasp"
-            return {"verified": True}
-        if name == "plan_motion":
-            return {"plan_id": "test_plan"}
-        if name in {"exec_motion", "exec_gripper"}:
-            return {"status": "SUCCESS"}
-        return original_call(name, **kwargs)
-
-    def locate(label):
-        world.objects[label] = tracked(label)
-        return label
-
-    engine._call, engine._locate = call, locate
-    visited = []
-    try:
-        while engine.state_id != "DONE":
-            visited.append(engine.state_id)
-            state = engine._execute()
-            assert state in engine.states[engine.state_id].next_states
-            engine.state_id = state
-            assert len(visited) < 20
-        assert visited[:5] == [
-            "INIT",
-            "FIND_OBJECT",
-            "PLAN_GRASP_PATH",
-            "GRASP_EXECUTE",
-            "VERIFY_DONE",
-        ]
-        if compound:
-            assert visited[5:] == [
-                "FIND_OBJECT",
-                "PLAN_GRASP_PATH",
-                "GRASP_EXECUTE",
-                "VERIFY_GRASP",
-                "FIND_PLACE",
-                "PLAN_PLACE_PATH",
-                "PLACE_EXECUTE",
-                "VERIFY_DONE",
-            ]
-        assert modes == (["interact", "grasp", "done"] if compound else ["interact"])
-        assert all(s.completed for s in world.task_plan)
-        assert client.calls == 1
-        with raises_code("EXC_INVALID_TRANSITION"):
-            engine.step_index = 0
-            engine._validate_recovery_transition("FIND_PLACE")
-    finally:
-        logger.close()
+    assert r["llm_calls"] == 2 + compound and e.world.plan_version == 1
+    assert target in str(e.llm.messages[1])
 
 
 def test_static_schema_includes_interaction_primitives():

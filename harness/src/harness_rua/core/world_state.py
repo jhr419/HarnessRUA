@@ -106,6 +106,31 @@ class InteractionPlan(BaseModel):
 
 
 class WorldState(BaseModel):
+    robot_version: int = 0
+    observation_version: int = 0
+    entity_versions: dict[str, int] = Field(default_factory=dict)
+    plan_notes: list[str] = Field(default_factory=list)
+    plan_version: int = 0
+    robot: dict = Field(default_factory=dict)
+    scene: dict = Field(default_factory=dict)
+    failed_attempts: list[dict] = Field(default_factory=list)
+
+    def advance(self, updates):
+        if updates.get("robot_changed"):
+            self.robot_version += 1
+        changed = updates.get("changed_entities", [])
+        if changed or updates.get("scene_changed"):
+            self.scene_version += 1
+            for key in changed or ["*"]:
+                self.entity_versions[key] = self.scene_version
+        if (
+            changed
+            or updates.get("scene_changed")
+            or updates.get("robot_changed")
+            or updates.get("view_changed")
+        ):
+            self.observation_version += 1
+
     instruction: str = ""
     scene_version: int = 0
     task_plan: list[TaskStep] = Field(default_factory=list)

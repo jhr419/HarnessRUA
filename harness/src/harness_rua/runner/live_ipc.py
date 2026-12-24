@@ -12,7 +12,6 @@ from pathlib import Path
 import numpy as np
 
 from harness_rua.llm.redaction import redact
-from harness_rua.tools.registry import tool_schemas
 
 
 class EndSession(BaseException):
@@ -40,9 +39,9 @@ class Session:
         self.stage = "state"
         self.manifest = dict(
             bundle.manifest,
-            states=[s.model_dump(mode="json") for s in engine.states.values()],
-            exceptions=[s.model_dump(mode="json") for s in engine.exceptions.values()],
-            tools_schema=tool_schemas(),
+            states=[{"state_id": "AGENT"}],
+            exceptions=[],
+            tools_schema=engine.schemas(),
             bundle_path=str(bundle.root),
         )
         if self.reset_request:
@@ -89,7 +88,15 @@ class Session:
             .astype("<u2")
         )
         boxes = []
-        for event in reversed(self.engine.logger.events):
+        for event in reversed(self.engine.logger.timeline):
+            marks = event.get("result", {}).get("data", {}).get("visual_marks", [])
+            boxes.extend(
+                dict(bbox=m["bbox_1000"], event_index=event["event_index"])
+                for m in marks
+                if m.get("camera_id") == camera and m.get("bbox_1000")
+            )
+            if boxes:
+                break
             call = event.get("call", {})
             if (
                 event["type"] == "ToolEvent"
@@ -117,17 +124,17 @@ class Session:
         if self.mode != "paused" or self.terminal or self.interrupt.is_set():
             raise ValueError("pause an active episode before invoking tools")
         d = self.engine.dispatcher
-        old = d.allowed_tools
-        try:
-            d.live = None
-            if body.get("bypass_state_guard") is True:
-                d.allowed_tools = tuple(t["function"]["name"] for t in tool_schemas())
-            if not isinstance(body.get("arguments", {}), dict):
-                raise ValueError("invalid arguments")
-            return d.call(body["name"], body.get("arguments", {}))
-        finally:
-            d.allowed_tools = old
-            d.live = self
+        from harness_rua.core.catalog import REGISTERED
+
+        name = body["name"]
+        if name not in d.allowed_tools:
+            raise ValueError("Tool unavailable")
+        args = (
+            REGISTERED[name][1]
+            .model_validate(body.get("arguments", {}))
+            .model_dump(exclude_none=True)
+        )
+        return d.call(name, args, origin="harness")
 
     def request(self, path, body, reply):
         if path == "manifest":

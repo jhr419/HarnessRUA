@@ -723,7 +723,9 @@ class CLIClient:
                     shutil.copy2(path, dest)
                     images.append(dest)
                 (scratch / "output.txt").write_text("")
-                prompt = build_cli_prompt(messages, images)
+                prompt = build_cli_prompt(
+                    messages, images, include_tool_schemas=purpose != "agent_decision"
+                )
                 if attempt:
                     prompt += render("retry")
                 raw = {
@@ -790,7 +792,12 @@ class CLIClient:
                                 completion_tokens=tokens[1],
                             )
                         )
-                    if isinstance(exc, ValueError) and raw.get("exit_code") == 0 and attempt == 0:
+                    if (
+                        purpose != "agent_decision"
+                        and isinstance(exc, ValueError)
+                        and raw.get("exit_code") == 0
+                        and attempt == 0
+                    ):
                         continue
                     raise
                 if self.logger:

@@ -2,7 +2,7 @@
 name: constrained-placement
 description: Plan release in narrow, inclined or enclosed supports.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   features: [elongated_support]
   cues: [rack, slot, shelf, compartment, drawer, cavity, narrow, microwave, 槽, 抽屉, 架]
   capabilities: [observation]
@@ -16,6 +16,6 @@ fixed angle works. Read playbook for uncertain approach or experience for
 contact during placement.
 For a cradle_slot compare longitudinal fit and centering on the rails. The
 short dimension need not cover the payload diameter. Compare both approach
-ends and roll. Reject confirmed collisions. If only partial visibility or
+ends and roll. Compare predicted contacts. If only partial visibility or
 sampling margins remain uncertain, compare guarded low-speed provisional
-options. Stop or replan if none allow safe progress.
+options. Reassess using the measured result.

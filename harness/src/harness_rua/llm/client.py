@@ -58,6 +58,8 @@ def is_infrastructure_error(exc: BaseException) -> bool:
 
 
 def request_messages(messages, purpose="general"):
+    if purpose == "agent_decision":
+        return messages
     return [
         {"role": "system", "content": system_for(purpose)},
         *(message for message in messages if message["role"] != "system"),
@@ -90,6 +92,7 @@ def messages_for_log(messages, logger, call_index, return_paths=False):
             path = folder / f"call_{call_index:03d}_img_{len(image_refs)}.png"
             path.write_bytes(png)
             if getattr(logger, "bundle_root", None):
+                (logger.bundle_root / "llm_frames").mkdir(exist_ok=True)
                 (logger.bundle_root / "llm_frames" / path.name).write_bytes(png)
             relative = path.relative_to(root).as_posix()
             image_refs.append(relative)
@@ -161,6 +164,9 @@ class OpenAICompatibleClient:
                 temperature=0,
                 response_format={"type": "json_object"},
             )
+            if purpose == "agent_decision":
+                parameters.pop("tools")
+                parameters.pop("tool_choice")
             if self.reasoning_effort:
                 parameters["reasoning_effort"] = self.reasoning_effort
             if attempt == 0 and self.max_completion_tokens is not None:
@@ -225,7 +231,8 @@ class OpenAICompatibleClient:
             choice = response.choices[0]
             message = choice.message
             if (
-                attempt == 0
+                purpose != "agent_decision"
+                and attempt == 0
                 and self.max_completion_tokens is not None
                 and getattr(choice, "finish_reason", None) == "length"
                 and not (message.content or "").strip()
@@ -248,19 +255,77 @@ class ScriptedMockLLMClient:
     """Offline scene-specific policy, explicitly separate from real LLM evaluation."""
 
     def __init__(self, responses=None, logger=None):
+        self.default_policy = responses is None
         self.responses = list(responses or [])
         self.logger = logger
         self.calls = 0
         self.messages = []
 
     def complete(self, messages, purpose: str = "general"):
-        messages = request_messages(messages)
+        messages = request_messages(messages, purpose)
         self.calls += 1
         if self.logger:
             self.logger.begin_request(self, purpose)
         self.messages.append(deepcopy(messages))
         if self.responses:
             result = self.responses.pop(0)
+        elif purpose == "agent_decision" and self.default_policy:
+            instruction = json.loads(messages[0]["content"].splitlines()[-1])["instruction"]
+            match = re.fullmatch(
+                r"Pick up (?:the )?(.+?) and place it in (?:the )?(.+?)\.?", instruction, re.I
+            )
+            feedback = json.loads(messages[-1]["content"][2]["text"])["feedback"]
+            last = feedback.get("results", [{}])[-1]
+            if (
+                last.get("status") == "success"
+                and "held" in last["model_view"]
+                and not last["model_view"]["held"]
+            ):
+                result = dict(
+                    thought="Transfer completed and the gripper is free.",
+                    action={"kind": "finish"},
+                    alternatives=["retry"],
+                    rejected_reasons=["release confirmed"],
+                    evidence_refs=["current"],
+                )
+            elif last.get("model_view", {}).get("error") == "EXC_EMPTY_GRASP":
+                result = dict(
+                    thought="Clear the view before another attempt.",
+                    action=dict(
+                        kind="call_tools", calls=[dict(name="move", arguments=dict(target="home"))]
+                    ),
+                )
+            elif match and self.calls <= 3:
+                name = (
+                    "place"
+                    if json.loads(messages[-1]["content"][2]["text"])["robot"].get("held")
+                    else "pick_place"
+                )
+                args = (
+                    dict(target=match[2])
+                    if name == "place"
+                    else dict(target=match[1], destination=match[2])
+                )
+                result = dict(
+                    thought="Attempt the requested transfer.",
+                    action=dict(kind="call_tools", calls=[dict(name=name, arguments=args)]),
+                )
+            else:
+                result = dict(
+                    thought="No scripted transfer available.",
+                    action={"kind": "stop"},
+                    alternatives=["retry"],
+                    rejected_reasons=["no progress"],
+                    evidence_refs=["current"],
+                )
+        elif purpose == "agent_decision":
+            result = {
+                "thought": "No further scripted actions.",
+                "action": {"kind": "stop"},
+                "alternatives": ["continue"],
+                "rejected_reasons": ["no script"],
+                "evidence_refs": ["current"],
+            }
         elif purpose == "recovery" or '"state_id": "LLM_RECOVERY"' in json.dumps(
             messages, ensure_ascii=False
         ).replace('\\"', '"'):
@@ -316,11 +381,9 @@ def create_llm_client(job_cfg, logger=None, start_monotonic=None):
         if job_cfg.get("env", "mujoco_stub") != "mujoco_stub":
             raise ValueError("Scripted policy is only valid for the synthetic MuJoCo scene")
         return ScriptedMockLLMClient(logger=logger)
-    timeout = job_cfg.get("llm_timeout_s") or (120.0 if spec.backend.endswith("-cli") else 75.0)
+    timeout = job_cfg.get("llm_timeout_s") or (120.0)
     deadline = (
-        start_monotonic + job_cfg.get("timeout_s", 240 if spec.backend.endswith("-cli") else 60)
-        if start_monotonic is not None
-        else None
+        start_monotonic + job_cfg.get("timeout_s", 300) if start_monotonic is not None else None
     )
     if spec.backend == "api":
         return OpenAICompatibleClient(

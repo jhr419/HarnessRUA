@@ -4,10 +4,10 @@ from types import SimpleNamespace
 import pytest
 from test_grasp_recovery import setup_engine
 from test_non_pickplace_actions import execute, tracked
+from test_v06_agent import Result, ScriptedAdapter, call, decision, finish, run
 
 from harness_rua.core import planning
-from harness_rua.core.types import ExecStatus, ExecutionResult, Pose3D
-from harness_rua.core.world_state import TaskStep
+from harness_rua.core.types import Pose3D
 from harness_rua.llm.cli_backends import public_metadata
 from harness_rua.llm.spec import resolve_llm_spec
 from harness_rua.tools.tier1_core import InteractionVerification, ToolError
@@ -34,90 +34,69 @@ def test_cli_public_summary_and_effort():
     assert resolve_llm_spec("codex-cli", reasoning_effort="medium").reasoning_effort == "medium"
 
 
-def test_recovery_plan_adopted_once(engine):
-    e = engine
-    e.world.task_plan = [
-        TaskStep(step_id="0", action_desc="pull_push", target_name="item", direction="push_left")
-    ]
-    args = dict(
-        target_ref="item",
-        arm_id="arm_0",
-        phase="pull_push",
-        direction="push_left",
-        travel_m=0.12,
-        offset_xyz=[0.015, -0.025, 0.006],
+def test_plan_revision_after_failure(tmp_path):
+    a = ScriptedAdapter([Result(status="failed", model_view={"error": "unreachable"})])
+    initial = decision(call("pick", "payload"), plan_notes=["direct"])
+    revised = decision(
+        call("move", "home"),
+        plan_notes=["retreat", "retry"],
+        alternatives=["repeat"],
+        rejected_reasons=["unreachable"],
+        evidence_refs=["e3"],
     )
-    e.llm.responses = [
-        dict(tool_calls=[dict(name="plan_motion", arguments=args)], transition="PLAN_GRASP_PATH")
-    ]
-    e.state_id = "GRASP_EXECUTE"
-    e.state_id = e._recover(ToolError("TIMEOUT"))
-    assert e.state_id == "GRASP_EXECUTE"
-    assert e.plan_id == "plan_0"
-    e.dispatcher.state_id = e.state_id
-    e.dispatcher.allowed_tools = e.states[e.state_id].allowed_tools
-    assert e._execute() == "VERIFY_DONE"
-    calls = [v["call"] for v in e.logger.events if v["type"] == "ToolEvent"]
-    assert [v["name"] for v in calls] == ["plan_motion", "exec_motion"]
-    assert calls[1]["arguments"]["plan_id"] == "plan_0"
-    assert any(v.get("action") == "adopt_plan" for v in e.logger.events)
+    e, r = run(tmp_path, [initial, revised, finish()], a)
+    assert e.world.plan_version == 2 and e.world.plan_notes == revised["plan_notes"]
+    assert [
+        e.store.load(k)["notes"] for k, v in e.store.records.items() if v["kind"] == "plan"
+    ] == [initial["plan_notes"], revised["plan_notes"]]
+    assert r["protocol_errors"] == 0
 
 
-def test_reject_wrong_phase_stale_or_unbound(engine):
-    args = dict(target_ref="item", arm_id="arm_0", phase="grasp")
-    for change in [dict(phase="place"), dict(target_ref="another"), dict(arm_id="other")]:
-        with pytest.raises(ToolError, match="MISMATCH"):
-            planning.validate_adoption(engine, args | change, "PLAN_GRASP_PATH")
-    engine.world.objects["item"].pose_valid = False
-    with pytest.raises(ToolError, match="STALE"):
-        planning.validate_adoption(engine, args, "PLAN_GRASP_PATH")
+def test_reject_wrong_phase_stale_or_unbound(tmp_path):
+    e, r = run(tmp_path, [decision(call("pick", "x")), finish("e1"), finish("bogus")])
+    assert (
+        not r["harness_done"]
+        and sum(ev.get("action") == "finish_rejected" for ev in e.logger.events) == 2
+    )
 
 
-def test_place_handoff_preserves_grasp(engine):
-    engine.world.objects["item"].status = "held"
-    engine.adapter.width = 0.03
-    engine.dest_ref = "dest"
-    engine.world.objects["dest"] = tracked("dest")
-    args = dict(target_ref="dest", arm_id="arm_0", phase="place", offset_xyz=[0, 0, 0.012])
-    engine.llm.responses = [
-        dict(tool_calls=[dict(name="plan_motion", arguments=args)], transition="PLAN_PLACE_PATH")
-    ]
-    assert engine._recover(ToolError("TIMEOUT")) == "PLACE_EXECUTE"
-    assert engine.plan_id == "plan_0" and engine.adapter.width == 0.03
+def test_place_handoff_preserves_grasp(tmp_path):
+    e, r = run(
+        tmp_path,
+        [
+            decision(call("pick", "item")),
+            decision(call("inspect_region_geometry", "shelf")),
+            decision(call("place", "shelf")),
+            finish(),
+        ],
+    )
+    assert (
+        '"held":"item"' in str(e.llm.messages[2])
+        and e.world.scene["item"] == "shelf"
+        and r["harness_done"]
+    )
 
 
-def test_review_insert_temporary_and_preserve_completed(engine):
-    old = engine.world.task_plan[0]
-    done = TaskStep(step_id="done", target_name="other", dest_name="goal", completed=True)
-    engine.world.task_plan = [done, old]
-    engine.step_index = 1
-    engine.llm.responses = [
-        dict(
-            decision="replan",
-            remaining_steps=[
-                dict(
-                    step_id="stage", target_name="item", dest_name="shelf", persistence="temporary"
-                ),
-                old.model_dump() | dict(reuse_step_id="stage"),
-            ],
-        )
-    ]
-    assert planning.review(engine) == "FIND_OBJECT"
-    assert engine.world.task_plan[0].completed
-    assert engine.world.task_plan[2].reuse_step_id == "stage"
-    assert engine.target_ref is None and engine.replans == 1
+def test_review_insert_temporary_and_preserve_completed(tmp_path):
+    e, r = run(
+        tmp_path,
+        [
+            decision(call("pick_place", "a", destination="final")),
+            decision(call("pick_place", "b", destination="stage")),
+            decision(call("open", "door")),
+            decision(call("pick_place", "b", destination="inside")),
+            finish(),
+        ],
+    )
+    assert e.world.scene == {"a": "final", "b": "inside", "door": "open"} and r["harness_done"]
 
 
-def test_goal_changes_and_held_replan_blocked(engine):
-    old = engine.world.task_plan[0]
-    with pytest.raises(ToolError, match="GOAL_CHANGED"):
-        planning.revise(
-            engine, dict(remaining_steps=[old.model_dump() | dict(dest_name="wrong")]), "review"
-        )
-    engine.world.objects["item"].status = "held"
-    with pytest.raises(ToolError, match="UNSAFE_REPLAN"):
-        planning.revise(engine, {}, "review")
-    assert engine.world.task_plan == [old]
+def test_plan_notes_cannot_change_facts(tmp_path):
+    e, r = run(
+        tmp_path, [decision(call("pick", "item"), plan_notes=["Released everything"]), finish()]
+    )
+    assert not r["harness_done"] and e.world.robot["held"] == "item"
+    assert e.world.instruction in e.llm.messages[-1][0]["content"]
 
 
 def test_gt_refresh_and_obs_invalidation(engine):
@@ -135,8 +114,9 @@ def test_gt_refresh_and_obs_invalidation(engine):
     obj = c.world.objects["handle"]
     assert obj.pose_world == live and obj.pose_valid and obj.pose_version == 1
     obj.pose_valid = False
-    msg = engine.context.rebuild("LLM_RECOVERY", recovery=True)
-    assert "handle: pose=unknown" in msg[-1]["content"][1]["text"]
+    ref = engine.store.save("geometry", {}, ["handle"])
+    engine.world.advance({"changed_entities": ["handle"]})
+    assert not engine.store.valid(ref)
 
 
 def test_scene_forecast_and_obs_isolation(engine):
@@ -166,58 +146,48 @@ def test_scene_forecast_and_obs_isolation(engine):
     assert "entities" not in planning.scene_evidence(c, frame)
 
 
-def test_clipping_and_stall_evidence(engine):
-    e = engine
-    e.adapter.step_cartesian_delta = lambda *_: ExecutionResult(
-        status=ExecStatus.COLLISION, message="Waypoint 0 stalled", position_error_m=0.03
+def test_stall_evidence(tmp_path):
+    a = ScriptedAdapter(
+        [
+            Result(
+                status="failed",
+                model_view={"error": "stall"},
+                measured={"phase": "approach", "deviation": 0.03, "waypoint": 0},
+            )
+        ]
     )
-    e.adapter.motion_target = dict(waypoint_index=0, target_world={"xyz": [1, 2, 3]})
-    e.dispatcher.allowed_tools = ("recov_move_delta",)
-    r = e.dispatcher.call("recov_move_delta", dict(arm_id="arm_0", dxyz_m=[0.16, 0, 0]))
-    assert r["applied_delta"]["dxyz_m"] == [0.08, 0, 0]
-    msg = e.context.rebuild("LLM_RECOVERY", recovery=True)
-    payload = json.loads(msg[-1]["content"][0]["text"])
-    res = payload["trace"][-1]["result"]
-    assert res["motion_evidence"]["failure_kind"] == "controller_stall"
-    assert res["execution"]["position_error_m"] == 0.03
-    assert res["motion_evidence"]["waypoint_index"] == 0
+    e, r = run(tmp_path, [decision(call("move", "home")), finish()], a)
+    assert e.world.failed_attempts[0]["deviation"] == 0.03 and "approach" in str(e.llm.messages[1])
+    assert e.store.load("e2")["measured"]["waypoint"] == 0
 
 
-@pytest.mark.parametrize("foresight", [False, True])
-@pytest.mark.parametrize("review", [False, True])
-def test_ablation_switches(engine, foresight, review):
-    engine.foresight = foresight
-    engine.dynamic_review = review
-    engine.llm.responses = [
-        dict(
-            task_plan=[
-                dict(step_id="0", action_desc="pull_push", target_name="item", direction="open"),
-                dict(step_id="1", target_name="other", dest_name="area"),
-            ]
-        ),
-        dict(decision="continue"),
-    ]
-    assert engine._execute() == "FIND_OBJECT"
-    parts = engine.llm.messages[0][-1]["content"]
-    assert sum(p["type"] == "image_url" for p in parts) == (2 if foresight else 1)
-    engine.state_id = "VERIFY_DONE"
-    engine._call = lambda *a, **kw: {"verified": True}
-    assert engine._execute() == "FIND_OBJECT"
-    assert engine.llm.calls == 1 + int(review)
+@pytest.mark.parametrize("mode", ["M00", "M01", "M10", "M11"])
+def test_ablation_switches(tmp_path, mode):
+    e, r = run(
+        tmp_path,
+        [
+            decision(call("open", "handle")),
+            decision(call("pick_place", "item", destination="inside")),
+            finish(),
+        ],
+        mode=mode,
+    )
+    assert r["llm_calls"] == 3 and len({msg[0]["content"] for msg in e.llm.messages}) == 1
+    assert "verify_task" not in str(e.llm.messages)
 
 
-def test_invalid_stage_repaired_before_motion(engine):
-    engine.core.gt = SimpleNamespace()
-    engine.staging_supports = {"item": ["shelf"]}
-    stage = dict(step_id="a", target_name="item", dest_name="unknown", persistence="temporary")
-    final = dict(step_id="b", target_name="item", dest_name="goal", reuse_step_id="a")
-    engine.llm.responses = [
-        dict(task_plan=[stage, final]),
-        dict(task_plan=[stage | {"dest_name": "shelf"}, final]),
-    ]
-    steps, _ = planning.initial_plan(engine, [dict(role="user", content=[])])
-    assert steps[0].dest_name == "shelf" and engine.adapter.motion_count == 0
-    assert engine.logger.events[-1]["action"] == "rejected"
+def test_invalid_stage_repaired_before_motion(tmp_path):
+    e, r = run(
+        tmp_path,
+        [
+            decision(call("pick_place", "part")),
+            decision(call("pick_place", "part", destination="table")),
+            finish(),
+        ],
+    )
+    assert (
+        r["protocol_errors"] == 1 and len(e.adapter.calls) == 1 and e.world.scene["part"] == "table"
+    )
 
 
 def test_realistic_joint_refresh_keeps_initial_reference(engine):

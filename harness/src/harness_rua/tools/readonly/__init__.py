@@ -86,7 +86,7 @@ class ReadOnlyTools:
                 timestamp_s=scene.timestamp_s,
                 calibration=scene.calibration,
                 availability="unknown"
-                if not data or data.get("candidates") == [] or data.get("verdict") == "unknown"
+                if not data or data.get("candidates") == [] or data.get("verdict") == "uncertain"
                 else "partial"
                 if reasons
                 else "available",

@@ -13,8 +13,10 @@ from harness_rua.adapters.base import EmbodimentProfile, EnvAdapter
 from harness_rua.core.types import ArmState, CameraFrame, ExecStatus, Pose3D
 from harness_rua.platform_setup import configure_mujoco_platform
 
+from .libero_tools import LiberoTools
 
-class LiberoEnvAdapter(EnvAdapter):
+
+class LiberoEnvAdapter(LiberoTools, EnvAdapter):
     def __init__(
         self,
         benchmark_name="libero_spatial",
@@ -127,8 +129,12 @@ class LiberoEnvAdapter(EnvAdapter):
         return self.env.env.sim
 
     def reset(self, task_spec=None, seed=0):
+        if isinstance(task_spec, dict):
+            self.episode_idx = task_spec.get("episode_idx", self.episode_idx)
+            seed = task_spec.get("seed", seed)
         self._support_history = deque(maxlen=4)
         self._contact_history = deque(maxlen=4)
+        self.release_step = self.tracking = self.active_request = None
         self._step_count = 0
         self.episode_terminated = False
         self.env.seed(seed)
@@ -164,7 +170,10 @@ class LiberoEnvAdapter(EnvAdapter):
         pairs = set()
         contacts = []
         supports = set()
-        for contact in d.contact:
+        details = []
+        import mujoco
+
+        for idx, contact in enumerate(d.contact):
             i, j = map(int, contact.geom)
             bodies = [m.body(m.geom_bodyid[g]).name for g in (i, j)]
             roots = [next((r for r in names if b.startswith(r + "_")), b) for b in bodies]
@@ -175,6 +184,11 @@ class LiberoEnvAdapter(EnvAdapter):
                     supports.add((roots[upper], support))
             pairs.add(frozenset(roots))
             contacts.append([*bodies, m.geom(i).name, m.geom(j).name])
+            wrench = np.zeros(6)
+            mujoco.mj_contactForce(m, d, idx, wrench)
+            details.append(
+                dict(geom_ids=[i, j], point=contact.pos.tolist(), wrench_contact=wrench.tolist())
+            )
         self._support_history.append(supports)
         self._contact_history.append(pairs)
         self.latest_contacts = contacts
@@ -200,6 +214,17 @@ class LiberoEnvAdapter(EnvAdapter):
                         },
                         joints=joints,
                         contacts=contacts,
+                        contact_details=details,
+                        request_id=getattr(self, "active_request", None),
+                        tracking=getattr(self, "tracking", None),
+                        control_command=getattr(self, "control_command", None),
+                        residual_m=float(
+                            np.linalg.norm(
+                                np.subtract(self.tracking["goal"], arm.tcp_pose_world.xyz)
+                            )
+                        )
+                        if getattr(self, "tracking", None)
+                        else None,
                     )
                 )
                 + "\n"
@@ -288,6 +313,7 @@ class LiberoEnvAdapter(EnvAdapter):
             raise ToolError("EXC_EPISODE_TERMINATED", "Simulator episode horizon reached")
         if getattr(self, "_action_dim", 7) == 4 and len(action) > 4:
             action = np.r_[action[:3], action[-1]]
+        self.control_command = np.asarray(action).tolist()
         self.obs, _, _, _ = getattr(self, "_physics_step", self.env.step)(action)
         self._step_count += 1
         self._emit_video_frame()
@@ -363,9 +389,24 @@ class LiberoEnvAdapter(EnvAdapter):
             loose = transit and waypoint_idx < len(waypoints) - 1
             tol = self.profile.transit_tol_m if loose else pos_tol_m
             angle = self.profile.transit_tol_deg if loose else ori_tol_deg
-            history = deque(maxlen=13)
+            start = self.get_arm_state(arm_id).tcp_pose_world
+            distance = float(np.linalg.norm(np.subtract(goal.xyz, start.xyz)))
+            radians = (
+                Rotation.from_quat(goal.quat_xyzw) * Rotation.from_quat(start.quat_xyzw).inv()
+            ).magnitude()
+            hz = getattr(getattr(getattr(self, "env", None), "env", None), "control_freq", 20)
+            # Conservative OSC calibration, 0.198 m/s at 1, 0.043 at 0.2, 1.247 rad/s.
+            speed = float(np.clip(speed_limit, 0.001, 1))
+            fine = min(distance, 0.06)
+            approach = distance - fine
+            seconds = approach / (0.19 * speed) + fine / (0.19 * min(speed, 0.6))
+            budget = min(
+                600 - substeps,
+                max(self.max_substeps, int(np.ceil(hz * 1.35 * max(seconds, radians / 1.2))) + 20),
+            )
+            history = deque(maxlen=8)
             self.vertical_stall = False
-            for _ in range(self.max_substeps):
+            for tick in range(budget + 1):
                 if cancel_token and cancel_token.is_cancelled:
                     return self._measured_result(
                         arm_id, goal, status=ExecStatus.PREEMPTED, substeps=substeps
@@ -391,26 +432,27 @@ class LiberoEnvAdapter(EnvAdapter):
                         np.linalg.norm(np.array(history)[-8:, :2] - goal.xyz[:2], axis=1) <= 0.022
                     )
                 )
-                if len(history) == 13 and np.linalg.norm(ep) > 0.02:
-                    if all(
-                        np.linalg.norm(b - a) < 0.0005 for a, b in zip(history, list(history)[1:])
-                    ):
-                        return self._measured_result(
-                            arm_id,
-                            goal,
-                            status=ExecStatus.COLLISION,
-                            substeps=substeps,
-                            message=f"Waypoint {waypoint_idx} stalled: position error "
-                            f"{np.linalg.norm(ep):.4f} m, orientation error "
-                            f"{np.rad2deg(np.linalg.norm(er)):.1f} deg",
-                        )
+                if tick == budget:
+                    continue
+                precision = distance > 0.15 and np.linalg.norm(ep) <= fine
+                limit = min(speed, 0.6) if precision else speed
+                self.tracking = dict(
+                    goal=goal.xyz,
+                    waypoint=waypoint_idx,
+                    tick=tick,
+                    budget=budget,
+                    precision=bool(precision),
+                    limit=limit,
+                    angular_error_rad=float(np.linalg.norm(er)),
+                )
                 self._step(
                     np.r_[
-                        np.clip(ep * 20, -speed_limit, speed_limit),
+                        np.clip(ep * 20, -limit, limit),
                         np.clip(er * rot_gain, -1, 1),
                         self.gripper_command,
                     ]
                 )
+                self.tracking = None
                 substeps += 1
             else:
                 return self._measured_result(
@@ -418,7 +460,7 @@ class LiberoEnvAdapter(EnvAdapter):
                     goal,
                     status=ExecStatus.TIMEOUT,
                     substeps=substeps,
-                    message=f"Waypoint {waypoint_idx} did not converge after {self.max_substeps} steps",
+                    message=f"Waypoint {waypoint_idx} did not converge after {budget} steps",
                 )
         return self._measured_result(arm_id, goal, status=ExecStatus.SUCCESS, substeps=substeps)
 
@@ -452,6 +494,7 @@ class LiberoEnvAdapter(EnvAdapter):
             self.before_open()
         initial = self.get_arm_state(arm_id).tcp_pose_world
         self.gripper_command = 1 - 2 * float(np.clip(open_ratio, 0, 1))
+        self.release_step = self._step_count if open_ratio >= 0.9 else None
         steps = self.profile.open_steps if open_ratio >= 0.9 else 15
         for _ in range(steps):
             self._step(np.r_[np.zeros(6), self.gripper_command])

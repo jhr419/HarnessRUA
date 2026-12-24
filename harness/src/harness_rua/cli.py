@@ -103,7 +103,7 @@ def main(argv=None):
     )
     parser.add_argument("--timeout-s", type=float, default=None)
     parser.add_argument("--llm-timeout-s", type=float, default=None)
-    parser.add_argument("--max-turns", type=int, default=80)
+    parser.add_argument("--max-turns", type=int, default=40)
     parser.add_argument("--horizon", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--suite-module", help="Import extension module registering a LIBERO suite")
@@ -186,18 +186,8 @@ def main(argv=None):
         parser.error(str(exc))
     args.reasoning_effort = spec.reasoning_effort
     args.llm_backend, args.model = spec.backend, spec.model
-    args.timeout_s = (
-        args.timeout_s
-        if args.timeout_s is not None
-        else (
-            240.0 if spec.backend.endswith("-cli") else float(setting("LAUNCHER_API_TIMEOUT", "60"))
-        )
-    )
-    args.llm_timeout_s = (
-        args.llm_timeout_s
-        if args.llm_timeout_s is not None
-        else (120.0 if spec.backend.endswith("-cli") else 75.0)
-    )
+    args.timeout_s = args.timeout_s if args.timeout_s is not None else (300.0)
+    args.llm_timeout_s = args.llm_timeout_s if args.llm_timeout_s is not None else (120.0)
     if args.check_llm:
         with clean_output() as output:
             return check_llm(vars(args), output)

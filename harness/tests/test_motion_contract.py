@@ -3,14 +3,11 @@ import json
 import numpy as np
 import pytest
 from test_contact_and_placement import setup_core
-from test_grasp_recovery import setup_engine
 from test_v04_task_skills import add
 
-from harness_rua.core import planning
 from harness_rua.core.event_log import EventLogger
 from harness_rua.core.skills import motion_signature, prior_failure
 from harness_rua.core.types import Pose3D
-from harness_rua.core.world_state import TaskStep
 from harness_rua.tools.motion_request import MotionRequest
 from harness_rua.tools.registry import ToolDispatcher, tool_schemas
 from harness_rua.tools.tier1_core import ToolError
@@ -198,83 +195,62 @@ def test_failed_dispatch_not_replayed(tmp_path):
         log.close()
 
 
-def push_engine(tmp_path):
-    args = dict(arm_id="arm_0", phase="place", target_ref="goal", contact_side="left")
-    e, log = setup_engine(
-        tmp_path,
-        [dict(tool_calls=[dict(name="plan_motion", arguments=args)], transition="FIND_OBJECT")],
-    )
-    c = pushing()
-    e.world.objects = c.world.objects
-    e.adapter.profile = c.adapter.profile
-    e.world.task_plan = [
-        TaskStep(step_id="0", target_name="flat", dest_name="goal", action_desc="planar_push")
-    ]
-    e.core.push_ref = e.target_ref = "flat"
-    e.dest_ref = "goal"
-    e.state_id = "PLACE_EXECUTE"
-    e.plan_id = "previous"
-    e.world.cached_plans[e.plan_id] = [e.adapter.pose]
-    e.world.objects["goal"].anchor_ref = "base"
-    return e, log
-
-
 @pytest.mark.parametrize("issue", ["stale", "binding", "budget", "ok"])
 def test_reobserve_push_intent(tmp_path, issue):
-    e, log = push_engine(tmp_path)
+    from test_v06_agent import Result, ScriptedAdapter, call, decision, finish
+
+    from harness_rua.core.engine import HarnessEngine
+    from harness_rua.core.event_log import EventLogger
+    from harness_rua.llm.client import ScriptedMockLLMClient
+
+    a = ScriptedAdapter(
+        [Result(status="success", model_view={"candidates": [{"candidate_id": "push1"}]})]
+    )
+    probe = decision(call("propose_candidates", "flat", operation="push", destination="goal"))
+    act = decision(
+        call(
+            "push",
+            "other" if issue == "binding" else "flat",
+            destination="goal",
+            candidate_id="push1",
+        ),
+        evidence_refs=["e2"],
+        alternatives=["other"],
+        rejected_reasons=["less clearance"],
+    )
+    log = EventLogger(tmp_path / "events.jsonl")
     try:
-        e.state_id = e._recover(ToolError("COLLISION"))
-        assert e.state_id == "FIND_OBJECT" and e.plan_id is None
-        with pytest.raises(ToolError, match="STALE"):
-            e.core.exec_motion("arm_0", "previous")
-        if issue == "budget":
-            e.max_turns = 0
-            e.run()
-            assert e.push_intent is None
-            return
-        if issue == "stale":
-            with pytest.raises(ToolError, match="STALE"):
-                planning.consume_push(e)
-            return
-        seen = []
+        llm = ScriptedMockLLMClient(
+            [probe]
+            + ([decision(call("move", "back"))] if issue == "stale" else [])
+            + [act, finish()]
+        )
+        from harness_rua.core.world_state import WorldState
 
-        def observe(name):
-            seen.append(name)
-            e.world.objects[name].status = "observed"
-            return name
-
-        e._locate = observe
-        for state in ("FIND_OBJECT", "FIND_PLACE"):
-            assert e.state_id == state
-            e.state_id = e._execute()
-        assert seen == ["flat", "goal"]
-        if issue == "binding":
-            e.world.objects["flat"].gt_entity_id = "other"
-            with pytest.raises(ToolError, match="binding changed"):
-                planning.consume_push(e)
-        else:
-            assert e.state_id == "PLAN_PLACE_PATH"
-            e.dispatcher.allowed_tools = ("plan_motion",)
-            assert e._execute() == "PLACE_EXECUTE"
-            assert e.core.plan_meta[e.plan_id]["contact_side"] == "left"
-        assert planning.consume_push(e) == {}
-        assert not e.adapter.motion_count
+        e = HarnessEngine(
+            a,
+            None,
+            WorldState(),
+            log,
+            llm,
+            experiment="M01",
+            max_turns=1 if issue == "budget" else 5,
+        )
+        result = e.run()
+        assert result["budget_exhausted"] == (issue == "budget")
+        assert result["protocol_errors"] == int(issue in ("stale", "binding"))
+        assert any(name == "push" for name, _ in a.calls) == (issue == "ok")
     finally:
         log.close()
 
 
 def test_push_no_progress_before_gripper(tmp_path):
-    e, log = push_engine(tmp_path)
-    try:
-        pid = e.core.plan_motion("arm_0", "goal", "place")["plan_id"]
-        e.world.failure_memory.append(motion_signature(e.core, pid))
-        e.plan_id = pid
-        with pytest.raises(ToolError, match="Previously failed"):
-            e._execute()
-        assert not e.adapter.trace
-        assert e._recover(ToolError("EXC_NO_PROGRESS")) == "FIND_OBJECT"
-        e.world.scene_version += 1
-        assert e._recover(ToolError("EXC_NO_PROGRESS")) == "SAFE_STOP"
-        assert e.push_intent is None
-    finally:
-        log.close()
+    from test_v06_agent import Result, ScriptedAdapter, call, decision, run
+
+    a = ScriptedAdapter(
+        [Result(status="failed", model_view={"error": "no displacement"}) for _ in range(5)]
+    )
+    e, r = run(tmp_path, [decision(call("push", "flat", strategy={"contact": "left"}))] * 5, a)
+    assert r["reason"] == "SAFE_STOP" and len(a.calls) == 4
+    assert e.world.failed_attempts[-1]["request"]["arguments"]["strategy"]["contact"] == "left"
+    assert '"change_strategy":true' in str(e.llm.messages[-1])

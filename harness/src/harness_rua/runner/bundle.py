@@ -22,8 +22,8 @@ class EpisodeBundle:
         (self.root / "llm_frames").mkdir()
         self.manifest = {
             "perception_mode": job.get("perception_mode", "gt"),
-            "bundle_version": 1,
-            "action_protocol": "controller-0.5-b2",
+            "bundle_version": 2,
+            "action_protocol": "agent-0.6",
             "geometry_queries": None,
             "receipt_events": "events.jsonl",
             "status": "running",
@@ -85,3 +85,27 @@ class EpisodeBundle:
         (self.root / "summary.json").write_text(
             json.dumps(redact(self.manifest["summary_metrics"]), indent=2), encoding="utf-8"
         )
+
+
+def read_bundle(path):
+    root = Path(path)
+    manifest = json.loads((root / "manifest.json").read_text())
+    events = root / manifest.get("events", "events.jsonl")
+    return manifest, [json.loads(line) for line in events.read_text().splitlines() if line.strip()]
+
+
+def rebuild_request(path, parts):
+    import hashlib
+
+    def read(key):
+        if not re.fullmatch("[0-9a-f]{64}", key):
+            raise ValueError("Invalid hash")
+        raw = (Path(path) / "evidence" / (key + ".json")).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != key:
+            raise ValueError("Hash mismatch")
+        return json.loads(raw)
+
+    return [
+        {"role": "system", "content": read(parts[0])},
+        {"role": "user", "content": [read(k) for k in parts[1:]]},
+    ]

@@ -369,9 +369,17 @@ class GroundTruth:
         gap = np.linalg.norm(np.subtract(current.xyz, tcp.xyz))
         if rise < 0.04 or gap >= 0.12:
             raise ToolError("EXC_GRASP_UNCONFIRMED", f"rise={rise:.4f}, tcp distance={gap:.4f}")
-        self.core.world.grasp_offsets_tcp[obj.object_id] = self.core.tm.transform_pose(
-            current, "ee_tcp"
-        )
+        measured = self.core.tm.transform_pose(current, "ee_tcp")
+        prior = self.core.world.grasp_offsets_tcp.get(obj.object_id)
+        self.core.attachment_views = [
+            dict(
+                source="gt",
+                measured=measured.model_dump(mode="json"),
+                delta_m=np.subtract(measured.xyz, prior.xyz).tolist() if prior else None,
+                uncertainty="simulator pose",
+            )
+        ]
+        self.core.world.grasp_offsets_tcp[obj.object_id] = measured
 
     def placed(self, obj, dest, radius):
         scene = self.scene()

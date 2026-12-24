@@ -7,8 +7,8 @@ from test_contact_and_placement import setup_core
 from test_grasp_recovery import setup_engine
 from test_non_pickplace_actions import tracked
 from test_readonly_geometry import obstacle, scene
+from test_v06_agent import call, decision, finish, run
 
-from harness_rua.core import autonomy
 from harness_rua.core.types import BBox2D, ExecStatus, ExecutionResult, Pose3D
 from harness_rua.tools.readonly.geometry import region_summary
 from harness_rua.tools.tier1_core import Detection, ToolError
@@ -17,37 +17,29 @@ from harness_rua.tools.tier1_core import Detection, ToolError
 @pytest.fixture
 def engine(tmp_path):
     e, log = setup_engine(tmp_path, [])
-    e.state_id = "VERIFY_GRASP"
-    e.autonomous_tools_enabled = True
     e.adapter.width = 0.02
     yield e
     log.close()
 
 
 def test_recovery_verify(engine):
-    e = engine
-    args = dict(arm_id="arm_0", camera_id="agentview", target_ref="item", mode="grasp")
-    for key in ("arm_id", "camera_id", "target_ref", "mode", "dest_ref"):
-        assert autonomy.denied_request(
-            e, [dict(name="verify_physical_state", arguments={**args, key: "other"})]
-        )
-    e.llm.responses = [
-        dict(
-            tool_calls=[dict(name="verify_physical_state", arguments=args)], transition="FIND_PLACE"
-        )
+    engine.llm.responses = [
+        decision(call("pick", "item")),
+        decision(call("check_attachment", "item")),
+        decision(call("place", "surface")),
+        finish(),
     ]
-    assert e._recover(ToolError("EXC_GRASP_UNCONFIRMED")) == "FIND_PLACE"
-    assert e.world.objects["item"].status == "held"
+    assert engine.run()["harness_done"] and engine.adapter.scene["item"] == "surface"
+    assert engine.llm.calls == 4
 
 
 @pytest.mark.parametrize("name", ["exec_motion", "exec_gripper"])
 def test_recovery_denied(engine, name):
-    e = engine
-    e.llm.responses = [dict(tool_calls=[dict(name=name, arguments={})])] * 3
-    assert e._recover(ToolError("EXC_EMPTY_GRASP")) == "SAFE_STOP"
-    assert e.llm.calls == 2 and not e.adapter.trace
-    feedback = str(e.llm.messages[-1])
-    assert "allowed_recovery_tools" in feedback and "denied_tool" in feedback and name in feedback
+    engine.llm.responses = [decision(call(name))] * 3
+    assert engine.run()["reason"] == "protocol_error"
+    assert (
+        engine.llm.calls == 2 and not engine.adapter.calls and name in str(engine.llm.messages[-1])
+    )
 
 
 @pytest.mark.parametrize("code", [ExecStatus.TIMEOUT, ExecStatus.COLLISION, ExecStatus.UNREACHABLE])
@@ -60,17 +52,15 @@ def test_measured_failure(engine, code):
     e.world.cached_plans["test"] = [e.adapter.pose]
     with pytest.raises(ToolError) as exc:
         e.core.exec_motion("arm_0", "test")
-    assert exc.value.code == code.value and not e.core.gate.uncertain and not e.token.is_cancelled
-    e.llm.responses = [dict(decision="stop")]
-    assert e._recover(exc.value) == "SAFE_STOP" and e.llm.calls == 1
+    assert exc.value.code == code.value and exc.value.execution.final_tcp_world == e.adapter.pose
+    assert exc.value.execution.final_gripper_width_m == e.adapter.width and not e.token.is_cancelled
 
 
 def test_real_exception(engine):
-    e = engine
-    e.adapter.follow_waypoints = Mock(side_effect=ConnectionError())
-    with pytest.raises(ToolError) as exc:
-        e.core.command("follow_waypoints", "arm_0", [e.adapter.pose])
-    assert exc.value.code == "EXC_AUTH_UNKNOWN" and e.token.is_cancelled and e.core.gate.uncertain
+    engine.handlers["move"] = Mock(side_effect=RuntimeError("Receipt lost"))
+    engine.llm.responses = [decision(call("move", "home"))] * 2
+    assert engine.run()["reason"] == "unknown"
+    engine.handlers["move"].assert_called_once()
 
 
 def test_narrow_slot_and_probe(engine):
@@ -82,27 +72,22 @@ def test_narrow_slot_and_probe(engine):
     s = s.model_copy(update=dict(bodies=(part, d), unknown=("partial cover",)))
     info = region_summary(s, d)[0]
     assert info["support_type"] == "cradle_slot" and info["normal"][0] != 0
-    dec = autonomy.Decision(e, s, "candidate_selection")
-    cid = dec.choose(None)
-    assert dec.rows[cid]["provisional_unknown"]
-    assert dec.checks[cid]["data"]["verdict"] == "unknown"
-    assert "insufficient support footprint" not in dec.checks[cid]["unknown"]
-    with pytest.raises(ToolError, match="NO_SAFE_CANDIDATE"):
-        autonomy.Decision(
-            e, obstacle(scene(True), (0, 0, 0.15), size=(1, 1, 1)), "candidate_selection"
-        ).choose(None)
+    from test_readonly_geometry import api, candidates, check
 
-
-def test_final_decision(engine):
-    s = scene(True)
-    d = autonomy.Decision(engine, s, "candidate_selection")
-    q = dict(
-        name=autonomy.OBJECT, arguments=dict(target_ref="part", observation_id=s.observation_id)
+    q = api(s, engine.store.path)
+    checks = [check(q, row) for row in candidates(q, limit=16)]
+    assert any(
+        c["verdict"] == "uncertain" and "insufficient support footprint" not in str(c) for c in checks
     )
-    engine.llm.responses = [dict(queries=[q]), dict(queries=[q]), dict(decision="select")]
-    assert d.consult([dict(role="user", content=[])])["decision"] == "select"
-    msg = str(engine.llm.messages[-1])
-    assert "budget exhausted" in msg and "schemas" not in msg and "allowed_refs" not in msg
+    q = api(obstacle(scene(True), (0, 0, 0.15), size=(1, 1, 1)), engine.store.path)
+    assert all(check(q, row)["verdict"] == "contact_predicted" for row in candidates(q))
+
+
+def test_final_decision(tmp_path):
+    q = decision(call("inspect_object_geometry", "part"))
+    e, r = run(tmp_path, [q, q, q, finish()])
+    assert r["harness_done"] and len(e.adapter.calls) == 1
+    assert '"read_rounds_left":0' in str(e.llm.messages[-1])
 
 
 def test_obs_preserves_offset_and_centers():
@@ -139,12 +124,13 @@ def test_obs_preserves_offset_and_centers():
 
 
 def test_cap_query_instead_of_killing_decision(engine):
-    s = scene(True)
-    d = autonomy.Decision(engine, s, "candidate_selection")
-    ans = d.query(
-        "model", autonomy.PLAN, dict(step_ref="step", observation_id=s.observation_id, limit=12)
-    )
-    assert 0 < len(ans["data"]["candidates"]) <= 4
+    from test_readonly_geometry import api, candidates
+
+    from harness_rua.core.working_set import compact, encode
+
+    rows = candidates(api(scene(True), engine.store.path), limit=12)
+    view = compact({"candidates": rows})
+    assert len(encode(view)) <= 1500 and 0 < len(view["candidates"]) <= 5
 
 
 @pytest.mark.parametrize("delta", [0.0, 0.012])

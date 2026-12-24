@@ -2,11 +2,11 @@
 name: push-access
 description: Assess contact access and a horizontal push or slide.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   features: [push_corridor]
   cues: [push, slide, shove, 推动, 平推]
   capabilities: [observation]
-  actions: [planar_push]
+  actions: [push]
 ---
 Respect the instructed operation. Flat shape alone does not imply a push.
 Check the object's corridor separately from finger contact, descending palm,
