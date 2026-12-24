@@ -112,7 +112,7 @@ class WorldState(BaseModel):
     objects: dict[str, TrackedObject3D] = Field(default_factory=dict)
     failure_memory: list[dict] = Field(default_factory=list)
     excluded_regions: list[dict] = Field(default_factory=list)
-    cached_plans: dict[str, list[Pose3D]] = Field(default_factory=dict)
+    cached_plans: dict[str, list[Pose3D] | tuple[Pose3D, ...]] = Field(default_factory=dict)
     interaction_plans: dict[str, InteractionPlan] = Field(default_factory=dict)
     active_interaction_plan_id: str | None = None
     last_interaction_plan_id: str | None = None

@@ -15,7 +15,7 @@ states:
     name: Plan grasp
     description: Build transfer approach or staged contact waypoints
     allowed_tools: [plan_motion]
-    next_states: [GRASP_EXECUTE]
+    next_states: [GRASP_EXECUTE, FIND_OBJECT]
   - state_id: GRASP_EXECUTE
     name: Execute grasp
     description: Execute transfer grasp or staged contact with release before lift
@@ -36,7 +36,7 @@ states:
     name: Plan place
     description: Build safe transport waypoints
     allowed_tools: [plan_motion]
-    next_states: [PLACE_EXECUTE]
+    next_states: [PLACE_EXECUTE, FIND_OBJECT]
   - state_id: PLACE_EXECUTE
     name: Execute place
     description: Approach, open, retreat

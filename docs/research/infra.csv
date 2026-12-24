@@ -1,0 +1,5 @@
+job_id,episode_uid,harness_done,objective_success,infra_crash,llm_calls,tool_calls,wall_clock_s,prompt_tokens,completion_tokens
+libero_10__task1__ep0,20261223_172635_libero_10__task1__ep0_bd72,False,False,True,1,0,15.571346148994053,0,0
+libero_goal__task5__ep0,20261223_172609_libero_goal__task5__ep0_e610,False,False,True,1,0,26.067034641018836,0,0
+libero_goal__task9__ep0,20261223_172633_libero_goal__task9__ep0_edce,False,False,True,1,0,26.213885508012027,0,0
+libero_spatial__task4__ep0,20261223_172609_libero_spatial__task4__ep0_6441,False,False,True,1,0,23.93939532400691,0,0

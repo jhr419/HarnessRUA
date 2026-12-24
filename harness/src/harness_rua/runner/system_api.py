@@ -205,7 +205,7 @@ def probe(custom=None):
 
 
 FIELDS = set(
-    "video_policy save_video perception_mode foresight dynamic_review skills_enabled llm_backend model reasoning_effort base_url llm_cli_bin llm_cli_cmd llm_cli_extra_args timeout_s llm_timeout_s max_turns horizon seed episode_idx suite_module max_completion_tokens".split()
+    "video_policy save_video perception_mode foresight dynamic_review skills_enabled reasoning_skills_enabled autonomous_tools_enabled llm_backend model reasoning_effort base_url llm_cli_bin llm_cli_cmd llm_cli_extra_args timeout_s llm_timeout_s max_turns horizon seed episode_idx suite_module max_completion_tokens".split()
 )
 
 
@@ -246,7 +246,14 @@ def prepare(spec):
         for k in ("timeout_s", "llm_timeout_s"):
             if k in job and not 0 < job[k] < float("inf"):
                 raise ValueError(f"Invalid {k}")
-        for k in ("foresight", "dynamic_review", "skills_enabled", "save_video"):
+        for k in (
+            "foresight",
+            "dynamic_review",
+            "skills_enabled",
+            "reasoning_skills_enabled",
+            "autonomous_tools_enabled",
+            "save_video",
+        ):
             if k in job and not isinstance(job[k], bool):
                 raise ValueError(f"Invalid {k}")
         key = (

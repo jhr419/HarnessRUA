@@ -177,7 +177,7 @@ def parse_steps(raw, prefix=()):
 
 def can_replan(engine):
     return (
-        engine.dynamic_review
+        (engine.dynamic_review or getattr(engine, "autonomous_tools_enabled", False))
         and engine.replans < 3
         and not engine.core.engaged_interaction()
         and not any(o.status == "held" for o in engine.world.objects.values())
@@ -221,6 +221,12 @@ def revise(engine, response, purpose):
             prior.reuse_step_id or s.reuse_step_id in old or s.reuse_step_id not in ids
         ):
             raise ToolError("EXC_GOAL_CHANGED")
+    import re
+
+    if re.search(
+        r"\b(?:then|before|after|first|in order)\b|先|再|然后", engine.world.instruction, re.I
+    ) and [s.step_id for s in new if s.step_id in old] != list(old):
+        raise ToolError("EXC_GOAL_CHANGED")
     if new == list(old.values()):
         raise ToolError("EXC_NO_PROGRESS")
     engine.world.task_plan = prefix + new
@@ -230,7 +236,39 @@ def revise(engine, response, purpose):
     decision(engine, purpose, "replan", previous=list(old.values()), accepted=new)
 
 
+def consult(engine, messages, purpose):
+    if getattr(engine, "autonomous_tools_enabled", False):
+        from .autonomy import Decision, snapshot
+
+        point = Decision(engine, snapshot(engine), purpose)
+        point.rounds = getattr(engine, "point_rounds", 0)
+        try:
+            return point.consult(messages)
+        finally:
+            engine.point_rounds = point.rounds
+    if getattr(engine, "experience", None):
+        result = engine.experience.complete(engine, messages, purpose)
+    else:
+        result = engine.llm.complete(messages, purpose=purpose)
+    if (
+        "queries" in result
+        or "candidate_id" in result
+        or (purpose != "recovery" and result.get("tool_calls"))
+    ):
+        raise ToolError("EXC_UNAUTHORIZED_TOOL")
+    return result
+
+
+def begin_decision(engine):
+    engine.point_rounds = 0
+    if getattr(engine.core, "gate", None):
+        engine.core.gate.refresh()
+    if getattr(engine, "experience", None):
+        engine.experience.rounds = 0
+
+
 def review(engine):
+    begin_decision(engine)
     payload = dict(
         instruction=engine.world.instruction,
         steps=[s.model_dump(mode="json") for s in engine.world.task_plan],
@@ -238,7 +276,7 @@ def review(engine):
     )
     content = [{"type": "text", "text": json.dumps(payload)}]
     add_views(engine, content)
-    response = engine.llm.complete([{"role": "user", "content": content}], purpose="scene_review")
+    response = consult(engine, [{"role": "user", "content": content}], "scene_review")
     choice = response.get("decision")
     decision(engine, "scene_review", "proposal", response=response)
     if choice == "continue":
@@ -335,10 +373,11 @@ def check_staging(engine, steps):
 
 
 def initial_plan(engine, messages):
+    begin_decision(engine)
     if engine.core.skills.enabled and not engine.foresight:
         messages[-1]["content"].append(dict(type="text", text=task_guidance("foresight")))
     for attempt in range(2):
-        result = engine.llm.complete(messages, purpose="init_plan")
+        result = consult(engine, messages, "init_plan")
         try:
             steps = parse_steps(result["task_plan"])
             if engine.foresight:
@@ -351,3 +390,83 @@ def initial_plan(engine, messages):
             messages[-1]["content"].append(
                 dict(type="text", text=render("plan_feedback", error=str(exc)))
             )
+
+
+def check_progress(engine, pid):
+    from .skills import motion_signature, prior_failure
+
+    if prior_failure(engine.world.failure_memory, motion_signature(engine.core, pid)):
+        decision(
+            engine,
+            "controller",
+            "reject_repeat",
+            plan_id=pid,
+            action_request_id=engine.core.plan_meta.get(pid, {}).get("action_request_id"),
+        )
+        raise ToolError("EXC_NO_PROGRESS", "Previously failed trajectory")
+
+
+def push_binding(engine, *, fresh=False):
+    step = engine.world.task_plan[engine.step_index]
+
+    def identity(ref):
+        obj = engine.world.objects.get(ref)
+        if not obj or not obj.pose_valid or obj.status == "stale":
+            raise ToolError("EXC_STALE_PLAN")
+        if fresh and obj.pose_version != engine.world.scene_version:
+            raise ToolError("EXC_STALE_PLAN")
+        return (ref, obj.gt_entity_id, obj.anchor_ref)
+
+    return (
+        step.step_id,
+        step.target_name,
+        step.dest_name,
+        identity(engine.target_ref),
+        identity(engine.dest_ref),
+    )
+
+
+def defer_push(engine, args, transition):
+    """Defer semantic side only. Replanning requires both entities to be seen again."""
+    if (
+        transition not in {"FIND_OBJECT", "PLAN_PLACE_PATH"}
+        or args.get("target_ref") != engine.dest_ref
+        or args.get("arm_id") != engine.primary_arm_id
+        or args.get("phase") != "place"
+    ):
+        raise ToolError("EXC_PLAN_MISMATCH")
+    side = args.get("contact_side")
+    if side not in ("left", "right") or set(args) - {
+        "target_ref",
+        "arm_id",
+        "phase",
+        "contact_side",
+    }:
+        raise ToolError(
+            "EXC_MOTION_CONSTRAINT",
+            "Reobserve before retrying a push. Supply contact_side only, no offset_xyz",
+        )
+    engine._validate_recovery_transition("FIND_OBJECT")
+    if engine._is_holding_object():
+        raise ToolError("EXC_UNSAFE_REGRASP")
+    engine.push_intent = (push_binding(engine), side)
+    if engine.plan_id:
+        engine.core.plan_meta.setdefault(engine.plan_id, {})["revoked"] = True
+        # Preserve the ID reservation, never reuse pre-observation waypoints.
+        if engine.plan_id in engine.world.cached_plans:
+            engine.world.cached_plans[engine.plan_id] = []
+    engine.plan_id = None
+    engine.world.objects[engine.target_ref].status = "stale"
+    engine.world.objects[engine.dest_ref].status = "stale"
+    decision(engine, "recovery", "deferred_push", binding=engine.push_intent[0], contact_side=side)
+    return "FIND_OBJECT"
+
+
+def consume_push(engine):
+    intent, engine.push_intent = engine.push_intent, None
+    if not intent:
+        return {}
+    binding, side = intent
+    if binding != push_binding(engine, fresh=True) or engine.core.push_ref != engine.target_ref:
+        raise ToolError("EXC_PLAN_MISMATCH", "Push binding changed after observation")
+    return {"contact_side": side}

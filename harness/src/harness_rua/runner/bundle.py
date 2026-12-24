@@ -23,6 +23,9 @@ class EpisodeBundle:
         self.manifest = {
             "perception_mode": job.get("perception_mode", "gt"),
             "bundle_version": 1,
+            "action_protocol": "controller-0.5-b2",
+            "geometry_queries": None,
+            "receipt_events": "events.jsonl",
             "status": "running",
             "episode_uid": uid,
             "job_id": job["job_id"],
@@ -63,6 +66,9 @@ class EpisodeBundle:
             )
         self.manifest.update(
             status="complete",
+            geometry_queries="geometry_queries.jsonl"
+            if (self.root / "geometry_queries.jsonl").is_file()
+            else None,
             ended_at=datetime.now(timezone.utc).isoformat(),
             summary_metrics=summary,
             states=list(

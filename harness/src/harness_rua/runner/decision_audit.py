@@ -63,6 +63,7 @@ def write_audit(root):
         events = [json.loads(line) for line in stream]
     hits = lift_contacts(events, root / "physics.jsonl")
     metrics = dict(
+        receipts=dict(executed=0, blocked=0, stopped=0, unknown=0),
         model_calls=0,
         summaries_available=0,
         assessments=0,
@@ -102,6 +103,13 @@ def write_audit(root):
                     response=answer,
                 )
             )
+        elif e["type"] == "ActionEvent":
+            if e["action"] == "receipt":
+                metrics["receipts"][e["details"]["status"]] += 1
+            lines.append(
+                f"### {tag} · {e['action']} · wall {e['wall_clock_s']:.2f} s · frame {e['video_frame_idx']}"
+            )
+            block(e["details"])
         elif e["type"] == "DecisionEvent":
             metrics["adopted_plans"] += int(e["action"] == "adopt_plan")
             metrics["replans"] += int(e["action"] == "replan")

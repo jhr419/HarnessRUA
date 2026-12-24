@@ -30,7 +30,7 @@ def task_guidance(name):
 
 def system_for(purpose):
     parts = [render("system")]
-    if purpose in {"init_plan", "recovery", "scene_review"}:
+    if purpose in {"init_plan", "recovery", "scene_review", "candidate_selection"}:
         parts.append(render(purpose))
     return " ".join(parts)
 

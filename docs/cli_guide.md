@@ -82,3 +82,20 @@ options:
   --video-policy {all,failures_or_recovery,none}
                         Retention policy (default: all)
 ```
+
+### 模型经验
+`--reasoning-skills` 和 `--no-reasoning-skills` 控制三级经验，默认关闭。显式参数优先于清单行、批次字段 `reasoning_skills_enabled` 及环境变量 `HARNESS_RUA_REASONING_SKILLS=1`。原有 `--skills` 仍控制任务族提示与动作路由。完整关闭时同时使用两个否定开关。旧清单没有新增字段时仍采用默认值。
+
+## B2 自主取证开关
+
+`--autonomous-tools` 开启只读查询与联合选案，`--no-autonomous-tools` 显式关闭。默认关闭，环境变量为 `HARNESS_RUA_AUTONOMOUS_TOOLS=1`。与 `--reasoning-skills`、旧的 `--skills`、foresight 和 dynamic_review 分开配置。jobs 文件及系统调度均接受布尔值 `autonomous_tools_enabled` 和 `reasoning_skills_enabled`。逐 job 覆盖批次默认值，显式 CLI 开关覆盖文件内各行。混合批次按 results 中的每行核对，单一取值也写入顶层摘要。切换实验条件应使用新的输出目录。旧包缺失的两个实验开关在恢复检查中按关闭处理。
+
+在仓库根执行以下离线示例。仅在全新目录使用。
+
+```bash
+PYTHONPATH="$PWD/harness/src" harness/.venv/bin/python -m harness_rua.cli \
+  --env mujoco_stub --llm-backend scripted --reasoning-skills --autonomous-tools \
+  --save-video --output-dir "outputs/v05/B2/example-$(date +%s)"
+```
+
+详见 [B2 决策与动作协议](b2_protocol.md)。

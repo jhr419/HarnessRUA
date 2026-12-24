@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field
 
-from harness_rua.core import completion, planning
+from harness_rua.core import autonomy, completion, planning
 from harness_rua.core.event_log import (
     ContextRebuilder,
     ExceptionEscalationEvent,
@@ -58,6 +58,8 @@ class HarnessEngine:
         frame_callback=None,
         foresight=True,
         dynamic_review=None,
+        reasoning_skills_enabled=False,
+        autonomous_tools_enabled=False,
     ):
         if config_path is None:
             config_path = Path(__file__).parents[1] / "configs/tasks/pick_place_mvp.yaml"
@@ -79,6 +81,7 @@ class HarnessEngine:
         self.dispatcher = ToolDispatcher(self.core, logger)
         self.context = ContextRebuilder(logger, world, tm, adapter)
         self.max_turns = max_turns
+        self.turn = self.extra_rounds = 0
         self.initial_grasp_offset = initial_grasp_offset
         self.state_id = "INIT"
         self.target_ref, self.dest_ref, self.plan_id = None, None, None
@@ -91,12 +94,20 @@ class HarnessEngine:
         from harness_rua.llm.client import ScriptedMockLLMClient
 
         self.frame_callback = frame_callback
+        from .experience import Experience
+
+        self.experience = Experience() if reasoning_skills_enabled else None
+        from .action_gate import ActionGate
+
+        self.core.gate = ActionGate(self)
+        self.autonomous_tools_enabled = autonomous_tools_enabled
         self.foresight = foresight
         self.multiview_recovery = not isinstance(llm, ScriptedMockLLMClient)
         self.dynamic_review = (
             not isinstance(llm, ScriptedMockLLMClient) if dynamic_review is None else dynamic_review
         )
         self.replans = 0
+        self.push_intent = None
         self.repeated_errors = {}
         self.verification_evidence = {}
         self.physical_success = False
@@ -128,6 +139,22 @@ class HarnessEngine:
                 if name == "verify_physical_state" and args.get("mode") in {"done", "interact"}:
                     self.verification_evidence[args["target_ref"]] = completion.measurements(
                         result["data"]
+                    )
+                if name == "plan_motion":
+                    pid = result["data"]["plan_id"]
+                    planning.check_progress(self, pid)
+                    self.core.plan_meta[pid].setdefault("candidate_id", "controller-" + pid)
+                    self.core.gate.seal(pid)
+                    planning.decision(
+                        self,
+                        "controller",
+                        "select_controller_plan",
+                        actor="harness",
+                        candidate_id=self.core.plan_meta[pid]["candidate_id"],
+                        reason="controller path",
+                        plan_id=pid,
+                        action_request_id=result["motion_audit"]["action_request_id"],
+                        state_id=self.state_id,
                     )
                 if detecting:
                     return {**result["data"], "camera_id": args["camera_id"]}
@@ -209,6 +236,10 @@ class HarnessEngine:
             )
         else:
             step = self.world.task_plan[self.step_index]
+            if self.push_intent and (
+                self.push_intent[0][0] != step.step_id or step.action_desc != "planar_push"
+            ):
+                self.push_intent = None
             if sid == "FIND_OBJECT":
                 self.world.verified_done = False
                 self.core.lookup_role = "target"
@@ -250,14 +281,14 @@ class HarnessEngine:
                         scene = self.core.gt.scene()
                         ids, _ = candidates(scene, step.dest_name, lookup_role="destination")
                         need = any(
-                            scene[k]["category"] == "container_region"
+                            scene[k]["category"] in {"container_region", "support_region"}
                             and min(scene[k]["size_xyz"][:2])
                             <= self.core.skills.params.narrow_slot_max_m
                             for k in ids
                         )
                     else:
                         need = bool(
-                            re.search(r"slot|compartment|caddy|divider", step.dest_name, re.I)
+                            re.search(r"slot|compartment|caddy|divider|rack", step.dest_name, re.I)
                         )
                     if need:
                         self.core.lookup_role = "destination"
@@ -266,6 +297,8 @@ class HarnessEngine:
                         finally:
                             self.core.lookup_role = "target"
             elif sid == "PLAN_GRASP_PATH":
+                if autonomy.complex_step(self):
+                    return autonomy.plan(self, self.core.slot_hint.object_id)
                 if step.action_desc != "pick_place":
                     self.plan_id = self._call(
                         "plan_motion",
@@ -284,6 +317,13 @@ class HarnessEngine:
                 )["plan_id"]
                 self.initial_grasp_offset = (0.0, 0.0, 0.0)
             elif sid == "GRASP_EXECUTE":
+                self.core.gate.check(self.plan_id)
+                selected = self.core.plan_meta.get(self.plan_id, {})
+                if "start" in selected and (
+                    self.core.gate.drift(selected["start"], self.core.gate.sample())
+                    or self.core.gate.observation_id != selected["observation_id"]
+                ):
+                    raise ToolError("EXC_AUTH_STALE")
                 if step.action_desc != "pick_place":
                     self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
                     return "VERIFY_DONE"
@@ -291,7 +331,11 @@ class HarnessEngine:
                 self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
                 self.core.capture_grasp_offset(self.target_ref)
                 self._call("exec_gripper", arm_id=self.primary_arm_id, action="close")
-                self._lift()
+                lift = self.core.plan_meta.get(self.plan_id, {}).get("lift_plan")
+                if lift:
+                    self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=lift)
+                else:
+                    self._lift()
             elif sid == "VERIFY_GRASP":
                 self._call(
                     "verify_physical_state",
@@ -301,6 +345,13 @@ class HarnessEngine:
                     target_ref=self.target_ref,
                 )
                 self._mark_recovery_success()
+                planning.decision(
+                    self,
+                    "controller",
+                    "attachment_verified",
+                    target_ref=self.target_ref,
+                    measured=self.world.grasp_offsets_tcp.get(self.target_ref),
+                )
             elif sid == "FIND_PLACE":
                 self.core.lookup_role = "destination"
                 match = RELATIVE.search(step.dest_name)
@@ -321,6 +372,7 @@ class HarnessEngine:
                         if self.core.skills.enabled
                         else 0.05,
                     )
+                    region.pose_version = anchor.pose_version
                     self.world.objects[region.object_id] = region
                     self.dest_ref = region.object_id
                     return "PLAN_PLACE_PATH"
@@ -332,19 +384,42 @@ class HarnessEngine:
                     ),
                     None,
                 )
-                self.dest_ref = existing or self._locate(step.dest_name)
+                self.dest_ref = (
+                    self._locate(step.dest_name)
+                    if self.push_intent
+                    else existing or self._locate(step.dest_name)
+                )
             elif sid == "PLAN_PLACE_PATH":
+                if autonomy.complex_step(self) and (
+                    hasattr(self.adapter, "perception_mode")
+                    or self.autonomous_tools_enabled
+                    or self.core.slot_hint
+                ):
+                    return autonomy.plan(
+                        self, self.dest_ref, planning.consume_push(self).get("contact_side")
+                    )
                 self.plan_id = self._call(
                     "plan_motion",
                     arm_id=self.primary_arm_id,
                     target_ref=self.dest_ref,
                     phase="place",
+                    **planning.consume_push(self),
                 )["plan_id"]
             elif sid == "PLACE_EXECUTE":
+                self.core.gate.check(self.plan_id)
+                selected = self.core.plan_meta.get(self.plan_id, {})
+                if "start" in selected and (
+                    self.core.gate.drift(selected["start"], self.core.gate.sample())
+                    or self.core.gate.observation_id != selected["observation_id"]
+                ):
+                    raise ToolError("EXC_AUTH_STALE")
                 meta = self.core.plan_meta.get(self.plan_id, {})
                 if step.action_desc == "planar_push":
                     if meta.get("feature") != "planar_push":
                         raise ToolError("EXC_PLAN_MISMATCH")
+                    planning.check_progress(self, self.plan_id)
+                    if "observation_id" not in meta:
+                        raise ToolError("EXC_NO_SAFE_CANDIDATE")
                     self._call("exec_gripper", arm_id=self.primary_arm_id, action="close")
                 self._call("exec_motion", arm_id=self.primary_arm_id, plan_id=self.plan_id)
                 self._call("exec_gripper", arm_id=self.primary_arm_id, action="open")
@@ -380,12 +455,22 @@ class HarnessEngine:
                     step.bound_direction = step.direction or (
                         "open" if step.action_desc == "pull_push" else "press"
                     )
+                if len(self.world.task_plan) > 1:
+                    width = self.adapter.get_arm_state(self.primary_arm_id).gripper_width_m
+                    if width < self.adapter.profile.grasp_hold_max_width or any(
+                        o.status == "held" for o in self.world.objects.values()
+                    ):
+                        raise ToolError("EXC_RELEASE_UNCONFIRMED")
+                    planning.decision(
+                        self, "composition", "step_verified", step=step.step_id, width_m=width
+                    )
                 step.completed = True
                 pending = [i for i, s in enumerate(self.world.task_plan) if not s.completed]
                 if pending:
                     self.step_index = pending[0]
                     self.target_ref = self.dest_ref = None
-                    if self.dynamic_review:
+                    planning.begin_decision(self)
+                    if self.dynamic_review or self.autonomous_tools_enabled:
                         return planning.review(self)
                     return "FIND_OBJECT"
                 if not self.dispatcher.on_stop()["ok"]:
@@ -459,6 +544,17 @@ class HarnessEngine:
             )
 
     def _recover(self, error):
+        self.push_intent = None
+        if getattr(error, "code", "").startswith(
+            ("EXC_AUTH", "EXC_QUERY", "EXC_DECISION", "EXC_UNAUTHORIZED", "EXC_NO_SAFE_CANDIDATE")
+        ):
+            self.reason = str(error)
+            return "SAFE_STOP"
+        if getattr(error, "code", "").startswith(
+            ("EXC_SKILL", "EXC_UNSUPPORTED_CONSTRAINT", "EXC_INVALID_SKILL")
+        ):
+            self.reason = str(error)
+            return "SAFE_STOP"
         # A reset or retry inside an aperture could lift straight through its roof.
         if (
             self.state_id == "PLACE_EXECUTE"
@@ -496,7 +592,15 @@ class HarnessEngine:
                 self.core.exclude_target(self.dest_ref, error.code)
             self.dest_ref = None
         code = getattr(error, "code", None)
-        if code in {"EXC_NOT_FOUND", "EXC_NO_PROGRESS"}:
+        if code in {"EXC_NO_PROGRESS", "EXC_NO_SAFE_CORRIDOR", "EXC_MOTION_CONSTRAINT"}:
+            # Refreshing a camera alone cannot buy an unlimited retry budget.
+            key = (self.step_index, self.state_id, code)
+            self.repeated_errors[key] = self.repeated_errors.get(key, 0) + 1
+            if self.repeated_errors[key] >= 2:
+                self.reason = f"EXC_NO_PROGRESS: repeated {code} at {self.state_id}"
+                planning.decision(self, "recovery", "stop", reason=self.reason)
+                return "SAFE_STOP"
+        if code == "EXC_NOT_FOUND":
             key = (self.step_index, self.state_id, code, self.world.scene_version, self.replans)
             self.repeated_errors[key] = self.repeated_errors.get(key, 0) + 1
             if self.repeated_errors[key] > 3:
@@ -518,6 +622,7 @@ class HarnessEngine:
         budget = self.exceptions["LLM_RECOVERY"].max_steps
         used = 0
         feedback = ""
+        planning.begin_decision(self)
         while used < budget and not self.token.is_cancelled:
             used += 1
             try:
@@ -553,13 +658,28 @@ class HarnessEngine:
                     messages[-1]["content"].append(
                         {"type": "text", "text": render("feedback", feedback=feedback)}
                     )
-                response = self.llm.complete(messages, purpose="recovery")
+                response = planning.consult(self, messages, "recovery")
                 planning.decision(self, "recovery", "proposal", response=response)
-                calls = response.get("tool_calls", [])
-                if response.get("decision") == "stop" and not calls:
+                if response.get("decision") == "stop":
                     planning.decision(self, "recovery", "stop")
                     self.reason = "Recovery requested safe stop"
                     return "SAFE_STOP"
+                calls = response.get("tool_calls", [])
+                if self.autonomous_tools_enabled:
+                    for request in calls:
+                        name = request.get("name")
+                        arguments = request.get("arguments", {})
+                        if (
+                            name
+                            not in {
+                                "recov_adjust_view",
+                                "recov_reset_safe",
+                                "recov_move_delta",
+                                "plan_motion",
+                            }
+                            or arguments.get("arm_id", self.primary_arm_id) != self.primary_arm_id
+                        ):
+                            raise ToolError("EXC_UNAUTHORIZED_TOOL")
                 if response.get("decision") == "replan":
                     if calls:
                         raise ToolError("EXC_INVALID_TRANSITION")
@@ -599,6 +719,10 @@ class HarnessEngine:
                     if i:
                         used += 1
                     if call["name"] == "plan_motion":
+                        if self.world.task_plan[self.step_index].action_desc == "planar_push":
+                            return planning.defer_push(self, call["arguments"], transition)
+                        if autonomy.complex_step(self):
+                            raise ToolError("EXC_PLAN_MISMATCH", "Reobserve before joint selection")
                         resume = planning.validate_adoption(self, call["arguments"], transition)
                         version = self.world.scene_version
                         start_pose = self.adapter.get_arm_state(self.primary_arm_id).tcp_pose_world
@@ -634,12 +758,15 @@ class HarnessEngine:
                         pid = result["data"]["plan_id"]
                         for waypoint in self.world.cached_plans[pid]:
                             self.core._check_pose(waypoint)
+                        planning.check_progress(self, pid)
                         self.plan_id = pid
+                        self.core.gate.seal(pid)
                         planning.decision(
                             self,
                             "recovery",
                             "adopt_plan",
                             plan_id=pid,
+                            action_request_id=result["motion_audit"]["action_request_id"],
                             arguments=calls[-1]["arguments"],
                             resume=resume,
                             start_pose=start_pose,
@@ -655,10 +782,16 @@ class HarnessEngine:
             except Exception as exc:
                 feedback = self.reason = str(exc)
                 planning.decision(self, "recovery", "rejected", reason=feedback)
+                if getattr(exc, "code", "").startswith(
+                    ("EXC_SKILL", "EXC_UNSUPPORTED_CONSTRAINT", "EXC_INVALID_SKILL")
+                ):
+                    break
                 if is_infrastructure_error(exc):
                     self.infra_crash = True
                     break
-        if self.token.is_cancelled and not self.infra_crash:
+        if self.core.gate.uncertain:
+            self.reason = "EXC_AUTH_UNKNOWN"
+        elif self.token.is_cancelled and not self.infra_crash:
             self.reason = str(EpisodeBudgetExceeded())
         self.logger.append(
             ExceptionEscalationEvent(
@@ -668,9 +801,17 @@ class HarnessEngine:
         return "SAFE_STOP"
 
     def run(self):
-        for _ in range(self.max_turns):
+        for self.turn in range(1, self.max_turns + 1):
+            if self.turn + self.extra_rounds > self.max_turns:
+                self.reason = "Turn budget exceeded"
+                self.state_id = "SAFE_STOP"
+                break
             if getattr(self.adapter, "episode_terminated", False):
                 self.reason = "EXC_EPISODE_TERMINATED: Simulator episode horizon reached"
+                self.state_id = "SAFE_STOP"
+                break
+            if self.core.gate.uncertain:
+                self.reason = "EXC_AUTH_UNKNOWN"
                 self.state_id = "SAFE_STOP"
                 break
             if self.token.is_cancelled:
@@ -706,6 +847,10 @@ class HarnessEngine:
                     raise ToolError("EXC_INVALID_TRANSITION")
             except Exception as exc:
                 self.reason = str(exc)
+                if self.core.gate.uncertain:
+                    self.reason = "EXC_AUTH_UNKNOWN"
+                    self.state_id = "SAFE_STOP"
+                    break
                 self.infra_crash |= is_infrastructure_error(exc)
                 if not self.infra_crash and (
                     isinstance(exc, EpisodeBudgetExceeded) or self.token.is_cancelled
@@ -728,6 +873,7 @@ class HarnessEngine:
         else:
             self.reason = "Turn budget exceeded"
             self.state_id = "SAFE_STOP"
+        self.push_intent = None
         if self.state_id == "SAFE_STOP":
             # Hold current target; do not initiate a new move or drop a held object.
             self.token.cancel()
@@ -735,6 +881,9 @@ class HarnessEngine:
                 StateEnterEvent(state_id="SAFE_STOP", snapshot={"reason": self.reason})
             )
         return {
+            "extra_decision_rounds": self.extra_rounds,
+            "autonomous_tools_enabled": self.autonomous_tools_enabled,
+            "reasoning_skills_enabled": self.experience is not None,
             "physical_success": self.physical_success,
             "semantic_review": self.semantic_review,
             "harness_done": self.state_id == "DONE" and self.world.verified_done,

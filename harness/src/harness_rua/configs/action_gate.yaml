@@ -1,0 +1,5 @@
+ttl_s: 3.0
+position_m: 0.002
+orientation_deg: 1.0
+joint_rad: 0.01
+width_m: 0.001

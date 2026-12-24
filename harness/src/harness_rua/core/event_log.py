@@ -87,6 +87,13 @@ class LLMCallEvent(BaseEvent):
     image_refs: list[str] = Field(default_factory=list)
 
 
+class ActionEvent(BaseEvent):
+    type: Literal["ActionEvent"] = "ActionEvent"
+    state_id: str
+    action: str
+    details: dict[str, Any]
+
+
 class DecisionEvent(BaseEvent):
     type: Literal["DecisionEvent"] = "DecisionEvent"
     purpose: str
@@ -194,7 +201,7 @@ class EventLogger:
             self._bundle_file.flush()
         self._file.write(json.dumps(data, ensure_ascii=False, allow_nan=False) + "\n")
         self._file.flush()
-        if not isinstance(event, LLMThinkingEvent):
+        if not isinstance(event, (LLMThinkingEvent, ActionEvent)):
             self.events.append(policy_data)
         self.timeline.append(data)
         self._next_event_index += 1
@@ -264,6 +271,10 @@ class ContextRebuilder:
         }
         if recovery:
             summary = payload["world"]
+            # Keep full motion fingerprints on disk, not in the recovery prompt.
+            for failure in summary.get("failure_memory", []):
+                for key in ("trajectory", "attachments", "environment"):
+                    failure.pop(key, None)
             summary["cached_plan_ids"] = list(summary.pop("cached_plans"))
             summary["excluded_regions"] = [
                 {

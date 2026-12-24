@@ -30,6 +30,9 @@ def completed_metrics(path):
         return None
 
 
+SWITCHES = ("reasoning_skills_enabled", "autonomous_tools_enabled")
+
+
 def aggregate(results):
     def mean(field):
         return float(np.mean([r.get(field, 0) for r in results])) if results else 0.0
@@ -154,6 +157,7 @@ class ParallelRolloutRunner:
         metrics = {
             "job_id": job["job_id"],
             "perception_mode": job.get("perception_mode"),
+            **{key: job.get(key, False) for key in SWITCHES},
             "benchmark": job.get("benchmark", "mujoco_stub"),
             "task_id": job.get("task_id", 0),
             "episode_idx": job.get("episode_idx", 0),
@@ -212,6 +216,10 @@ class ParallelRolloutRunner:
                 raise ValueError(
                     "Cannot resume a different perception mode. Use separate output directories."
                 )
+            for key in SWITCHES:
+                job.setdefault(key, setting(key.removesuffix("_enabled").upper(), "0") == "1")
+                if previous and previous.get(key, False) != job[key]:
+                    raise ValueError(f"Cannot resume with different {key}")
             if previous is not None and not (self.retry_crashes and previous["infra_crash"]):
                 results.append(previous)
                 if self.progress:
@@ -289,6 +297,10 @@ class ParallelRolloutRunner:
         results = redact(results)
         results.sort(key=lambda row: row["job_id"])
         summary = aggregate(results)
+        for key in SWITCHES:
+            values = {r.get(key, False) for r in results}
+            if len(values) == 1:
+                summary[key] = values.pop()
         modes = {r.get("perception_mode") for r in results}
         if len(modes) == 1:
             summary["perception_mode"] = modes.pop()
@@ -310,7 +322,9 @@ class ParallelRolloutRunner:
             "|---|---:|",
         ]
         for key, value in summary.items():
-            if key in ("reasoning_effort", "perception_mode"):
+            if key in SWITCHES:
+                report.append(f"| {key} | {value} |")
+            elif key in ("reasoning_effort", "perception_mode"):
                 report.append(f"| {key} | {value or 'default'} |")
             elif key not in {"results", "per_task"}:
                 report.append(f"| {key} | {value:.4f} |")

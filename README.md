@@ -1,5 +1,7 @@
 # HarnessRUA
 
+> **baseline/v0.5** · 研究基线，阶段 C M11。见[研究版本、改动及逐集实验数据](docs/research/README.md)。后续研究使用 [research/v0.5](https://github.com/jhr419/HarnessRUA/tree/research/v0.5)。
+
 > `main` 分支为纯 CLI 轻量内核，零前端或 Web 服务依赖。如需可视化运行台、多任务实时画面监控、帧级回放透视和一键失败诊断包导出，请执行 `git checkout workbench`。
 
 HarnessRUA 面向 Robot-Use Agents。模型负责评估场景、编排步骤和解释失败，有限状态机限制每个阶段能调用的工具。前瞻评估允许安排临时暂存（Temporary Staging），动态复核可在步骤之间调整剩余计划。支持 GT 真值和 OBS 视觉深度感知、分级恢复与预算熔断。连续录像从第 0 秒的规划等待开始，Episode Bundle 将模型公开判断与执行结果按帧关联。

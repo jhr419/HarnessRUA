@@ -85,6 +85,38 @@ class LiberoEnvAdapter(EnvAdapter):
 
     task_skills_enabled = True
 
+    def collision_bounds(self, payload):
+        """GT only. Preserve individual collider volumes, including dividers."""
+        from harness_rua.tools.readonly.snapshot import Body
+
+        if self.perception_mode != "gt":
+            raise ValueError("GT unavailable")
+        m, d = self.sim.model._model, self.sim.data._data
+        result = []
+        for i in range(m.ngeom):
+            body = m.body(m.geom_bodyid[i]).name
+            if not (m.geom_contype[i] or m.geom_conaffinity[i]) or body.startswith(
+                (payload + "_", "robot0_", "gripper0_", "mount0_")
+            ):
+                continue
+            rot = d.geom_xmat[i].reshape(3, 3)
+            box = m.geom_aabb[i]
+            if min(box[3:]) <= 0:
+                continue
+            pose = Pose3D(
+                xyz=d.geom_xpos[i] + rot @ box[:3], quat_xyzw=Rotation.from_matrix(rot).as_quat()
+            )
+            result.append(
+                Body(
+                    ref=f"geom-{i}",
+                    pose=pose,
+                    size=2 * box[3:],
+                    kind="surface" if m.geom_type[i] == 6 else "solid",
+                    source="bound" if m.geom_type[i] == 6 else "aabb",
+                )
+            )
+        return result
+
     def list_gt_entities(self):
         from .entities import libero_entities
 
@@ -213,6 +245,8 @@ class LiberoEnvAdapter(EnvAdapter):
         )
 
     def _emit_video_frame(self):
+        if getattr(self, "motion_observer", None):
+            self.motion_observer()
         if self.perception_mode == "gt" and hasattr(self, "_contact_history"):
             self._sample_physics()
         observer = getattr(self, "_frame_observer", None)

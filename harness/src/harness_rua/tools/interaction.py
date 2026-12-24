@@ -191,6 +191,8 @@ class InteractionTools:
             "contact": waypoints[len(approach) - 1].model_dump(),
             "phase": phase,
             "direction": direction,
+            "travel_m": travel if direction != "turn" else None,
+            "turn_degrees": angle if direction == "turn" else None,
         }
 
     def execute(self, arm_id, plan_id):
@@ -234,7 +236,8 @@ class InteractionTools:
                     options["pos_tol_m"] = 0.003
                 elif options and not core.gt:
                     options["xy_tol_m"] = 0.025
-            result = core.adapter.follow_waypoints(arm_id, targets, core.cancel_token, **options)
+            core.record_segment(stage, targets)
+            result = core.command("follow_waypoints", arm_id, targets, **options)
             total += result.substeps
             actions.append({"stage": stage, "result": result.model_dump(mode="json")})
             if not result.success:

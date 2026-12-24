@@ -209,6 +209,12 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         from harness_rua.tools.registry import tool_schemas
 
         skills = job_cfg.get("skills_enabled", setting("SKILLS", "1") != "0")
+        reasoning = job_cfg.get("reasoning_skills_enabled", setting("REASONING_SKILLS", "0") == "1")
+        autonomous = job_cfg.get(
+            "autonomous_tools_enabled", setting("AUTONOMOUS_TOOLS", "0") == "1"
+        )
+        summary["autonomous_tools_enabled"] = autonomous
+        summary["reasoning_skills_enabled"] = reasoning
         journal(
             "job_started",
             bundle_path=str(bundle.root),
@@ -221,6 +227,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         )
         bundle.manifest.update(
             skills_enabled=skills,
+            reasoning_skills_enabled=reasoning,
+            autonomous_tools_enabled=autonomous,
             reasoning_summary=setting("REASONING_SUMMARY", "auto")
             if spec.backend == "codex-cli"
             else None,
@@ -278,6 +286,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             detector,
             max_turns=job_cfg.get("max_turns", 80),
             timeout_s=remaining,
+            reasoning_skills_enabled=reasoning,
+            autonomous_tools_enabled=autonomous,
             foresight=job_cfg.get("foresight", True),
             dynamic_review=job_cfg.get("dynamic_review", True) and not mock,
         )
@@ -294,7 +304,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             # Keep the physical settling interval identical across retention modes.
             with video.lock:
                 video.state_id = "FINAL_HOLD"
-            adapter.hold_position(1.0)
+            engine.core.gate.tool = {"name": "final_hold"}
+            engine.core.command("hold_position", 1.0)
     except Exception as exc:
         traceback.print_exc()
         if isinstance(exc, EpisodeBudgetExceeded):

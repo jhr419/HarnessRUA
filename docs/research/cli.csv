@@ -1,0 +1,13 @@
+host,job,result,exit,infra,tool_events,frames,latency_s
+prior,libero_10__task1__ep0,old_exit_1,1,False,0,643,31.29
+prior,libero_goal__task5__ep0,old_exit_1,1,False,0,478,23.11
+prior,libero_goal__task9__ep0,old_exit_1,1,False,0,478,23.11
+prior,libero_spatial__task4__ep0,ok,0,False,4,323,15.14
+mac,libero_10__task1__ep0,policy_rejection,1,True,0,768,37.65
+mac,libero_goal__task5__ep0,policy_rejection,1,True,0,1131,55.68
+mac,libero_goal__task9__ep0,policy_rejection,1,True,0,945,46.37
+mac,libero_spatial__task4__ep0,policy_rejection,1,True,0,410,19.64
+linux,libero_10__task1__ep0,policy_rejection,1,True,0,569,27.15
+linux,libero_goal__task5__ep0,ok,0,False,4,789,29.37
+linux,libero_goal__task9__ep0,policy_rejection,1,True,0,917,44.6
+linux,libero_spatial__task4__ep0,policy_rejection,1,True,0,703,33.94

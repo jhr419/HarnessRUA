@@ -32,7 +32,7 @@ class RecoveryTools:
         self.core.world.verified_done = False
         delta = Pose3D.from_rpy_degrees(xyz, rpy, frame)
         # Compute the exact target first so the hook cannot bypass workspace checks.
-        result = self.core.adapter.step_cartesian_delta(arm_id, delta, self.core.cancel_token)
+        result = self.core.command("step_cartesian_delta", arm_id, delta)
         if not result.success:
             error = ToolError(result.status.value, result.message, execution=result)
             error.applied_delta = dict(frame=frame, dxyz_m=xyz.tolist(), drpy_deg=rpy.tolist())
@@ -120,7 +120,7 @@ class RecoveryTools:
             try:
                 if old_budget is not None:
                     core.adapter.max_substeps = max(160, old_budget)
-                result = core.adapter.follow_waypoints(arm_id, [goal], core.cancel_token)
+                result = core.command("follow_waypoints", arm_id, [goal])
                 if not result.success:
                     raise ToolError(result.status.value, result.message, execution=result)
             finally:
@@ -132,7 +132,7 @@ class RecoveryTools:
         try:
             if old_budget is not None:
                 core.adapter.max_substeps = max(160, old_budget)
-            result = core.adapter.follow_waypoints(arm_id, [core.home_pose], core.cancel_token)
+            result = core.command("follow_waypoints", arm_id, [core.home_pose])
         finally:
             if old_budget is not None:
                 core.adapter.max_substeps = old_budget

@@ -1,4 +1,5 @@
 import inspect
+import math
 from typing import Literal, get_type_hints
 
 from pydantic import create_model
@@ -8,6 +9,8 @@ from harness_rua.core.skills import motion_signature, prior_failure, remember
 from harness_rua.llm.client import is_infrastructure_error
 from harness_rua.tools.tier1_core import CoreTools, ToolError
 from harness_rua.tools.tier2_recovery import RecoveryTools
+
+from .motion_request import trace_motion
 
 
 def tool_schemas():
@@ -42,7 +45,7 @@ def tool_schemas():
                     annotation = Literal["open", "close"]
                 elif parameter.name == "mode":
                     annotation = Literal["grasp", "done", "interact"]
-                elif parameter.name == "frame":
+                elif parameter.name == "frame" and name != "plan_motion":
                     annotation = Literal["arm_base", "tool"]
                 default = ... if parameter.default is inspect.Parameter.empty else parameter.default
                 fields[parameter.name] = (annotation, default)
@@ -86,6 +89,19 @@ class ToolDispatcher:
         if self.live:
             self.live.gate("before_tool")
         self.total_calls += 1
+        if name == "exec_motion":
+            self.core.dispatched_segments = []
+
+        def safe(value):
+            if isinstance(value, list):
+                return [safe(v) for v in value]
+            if isinstance(value, dict):
+                return {k: safe(v) for k, v in value.items()}
+            if isinstance(value, float) and not math.isfinite(value):
+                return "invalid-nonfinite"
+            return value
+
+        arguments = safe(arguments)
         call = {"name": name, "arguments": arguments}
         self.logger.append(ToolCallEvent(state_id=self.state_id, call=call))
         error = self.pre_tool_use(name, arguments)
@@ -128,7 +144,11 @@ class ToolDispatcher:
                         signature = motion_signature(self.core, arguments["plan_id"])
                         if prior_failure(self.core.world.failure_memory, signature):
                             raise ToolError("EXC_NO_PROGRESS", "Previously failed trajectory")
+                    if self.core.gate:
+                        self.core.gate.tool = call
                     data = function(**validated.model_dump())
+                    if name == "plan_motion" and isinstance(data, dict) and "skill_id" in data:
+                        data["controller_id"] = data["skill_id"]
                     result = {"ok": True, "data": data}
                 except Exception as exc:
                     result = {
@@ -140,6 +160,7 @@ class ToolDispatcher:
                         if hasattr(exc, "skill"):
                             result["rejected_skill"] = exc.skill
                         signature = dict(
+                            options=arguments,
                             entity_ref=arguments.get("target_ref"),
                             phase=arguments.get("phase"),
                             skill_id=result.get("rejected_skill", {}).get("skill_id", "planning"),
@@ -197,6 +218,10 @@ class ToolDispatcher:
                         result["applied_delta"] = exc.applied_delta
                     if is_infrastructure_error(exc):
                         result.update(infra_crash=True, error="EXC_INFRASTRUCTURE")
+        if name in {"plan_motion", "exec_motion"}:
+            result["motion_audit"] = trace_motion(
+                self.core, name, arguments, result, f"motion-{self.total_calls}"
+            )
         self.logger.append(ToolResultEvent(state_id=self.state_id, result=result))
         self.logger.append(
             ToolEvent(

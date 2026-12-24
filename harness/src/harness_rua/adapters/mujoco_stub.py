@@ -79,6 +79,8 @@ class NativeMuJoCoPickPlaceAdapter(EnvAdapter):
         self._frame_width, self._frame_height = width, height
 
     def _emit_video_frame(self):
+        if getattr(self, "motion_observer", None):
+            self.motion_observer()
         if getattr(self, "_frame_observer", None):
             if getattr(self, "want_frame", None) and not self.want_frame():
                 return

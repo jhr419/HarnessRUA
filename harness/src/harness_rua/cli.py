@@ -41,6 +41,18 @@ def main(argv=None):
         action=argparse.BooleanOptionalAction,
         default=setting("SKILLS", "1") != "0",
     )
+    parser.add_argument(
+        "--reasoning-skills",
+        action=argparse.BooleanOptionalAction,
+        dest="reasoning_skills_enabled",
+        default=setting("REASONING_SKILLS", "0") == "1",
+    )
+    parser.add_argument(
+        "--autonomous-tools",
+        action=argparse.BooleanOptionalAction,
+        dest="autonomous_tools_enabled",
+        default=setting("AUTONOMOUS_TOOLS", "0") == "1",
+    )
     parser.add_argument("--ipc-port", default="0")
     parser.add_argument("--env", choices=("mujoco_stub", "libero", "all"))
     parser.add_argument(
@@ -115,6 +127,20 @@ def main(argv=None):
                         row["skills_enabled"] = args.skills_enabled
                 else:
                     spec.setdefault("skills_enabled", args.skills_enabled)
+                key = "reasoning_skills_enabled"
+                if flags.intersection({"--reasoning-skills", "--no-reasoning-skills"}):
+                    spec[key] = args.reasoning_skills_enabled
+                    for row in spec.get("jobs", []):
+                        row[key] = args.reasoning_skills_enabled
+                else:
+                    spec.setdefault(key, args.reasoning_skills_enabled)
+                key = "autonomous_tools_enabled"
+                if flags.intersection({"--autonomous-tools", "--no-autonomous-tools"}):
+                    spec[key] = args.autonomous_tools_enabled
+                    for row in spec.get("jobs", []):
+                        row[key] = args.autonomous_tools_enabled
+                else:
+                    spec.setdefault(key, args.autonomous_tools_enabled)
                 if args.video_policy:
                     spec.setdefault("video_policy", args.video_policy)
                 if args.resume or args.retry_crashes:

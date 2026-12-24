@@ -155,7 +155,7 @@ def obstacles(core, obj):
                 yield key, np.array(o.pose_world.xyz[:2]), np.array(o.size_xyz[:2]) / 2
 
 
-def push(core, obj, dest):
+def push(core, obj, dest, contact_side=None):
     p = core.skills.params
     start = np.array(obj.pose_world.xyz[:2])
     end = np.array(dest.pose_world.xyz[:2])
@@ -195,7 +195,7 @@ def push(core, obj, dest):
             return None
         return path
 
-    path = segment(start, end)
+    path = None if contact_side else segment(start, end)
     if not path and not any(swept(end, end, r + p.push_clearance, boxes)):
         lateral = perp(unit(end - start))
 
@@ -219,12 +219,24 @@ def push(core, obj, dest):
                         yield start + along * forward + sign * lateral * shift
 
         for middle in relays():
+            if contact_side:
+                # Entry lies behind the push direction. Left is +90 degrees about world Z.
+                side = float(lateral @ unit(start - middle))
+                if side * (1 if contact_side == "left" else -1) < 0.25:
+                    continue
             first = segment(start, middle)
             second = segment(middle, end) if first else None
             if second and core.adapter.profile.contains(pose((*middle, z), wrist(core)), core.tm):
                 path = first + second
                 break
     if not path:
+        if contact_side:
+            from .motion_request import MotionRequest
+
+            MotionRequest.reject(
+                ["contact_side"],
+                f"{contact_side} blocked; clear obstacles or try the opposite side",
+            )
         err = ToolError(
             "EXC_NO_SAFE_CORRIDOR",
             f"No reachable clear push corridor. Straight sweep obstacles: {list(swept(start, end, r + p.push_clearance, boxes))}",
@@ -243,6 +255,7 @@ def push(core, obj, dest):
         grip_before_contact=True,
         dest_ref=dest.object_id,
         contact=path[1].model_dump(),
+        contact_side=contact_side,
     )
 
 
@@ -252,7 +265,7 @@ def door_radius(o):
     return np.linalg.norm(np.subtract(o.lever_contact_world[:2], o.hinge_pivot_world[:2]))
 
 
-def door(core, obj, phase, direction):
+def door(core, obj, phase, direction, request=None):
     p = core.skills.params
     r = door_radius(obj)
     if (
@@ -262,6 +275,16 @@ def door(core, obj, phase, direction):
         or abs((obj.hinge_axis_world or (0, 0, 1))[2]) < p.vertical_axis_min
     ):
         return
+    if request:
+        request.check(door=True)
+        if (phase, direction) not in {
+            ("pull_push", "open"),
+            ("pull_push", "close"),
+            ("press_turn", "turn"),
+            ("pull_push", None),
+            ("press_turn", None),
+        }:
+            request.reject(["direction"], "hinge requires open, close or turn")
     if obj.joint_qpos is None or not obj.joint_range:
         raise ToolError("EXC_NOT_FOUND", "Door angle unavailable")
     opening = direction == "open"
@@ -283,6 +306,7 @@ def door(core, obj, phase, direction):
     # Offset the pushing finger behind the plane; every stroke point has equal radius.
     radial = np.r_[ray * r * p.door_radial_fraction - tangent * p.push_finger, 0]
     angle = min(abs(np.rad2deg(sweep)) + p.door_overtravel_deg, p.door_max_deg)
+    executed_angle = 0.0
     for a in np.linspace(0, angle, math.ceil(angle / p.door_step_deg) + 1):
         rot = Rotation.from_euler("z", sense * a, degrees=True)
         g = pose(pivot + rot.apply(radial), (rot * Rotation.from_quat(q)).as_quat())
@@ -290,6 +314,7 @@ def door(core, obj, phase, direction):
             if a >= abs(np.rad2deg(sweep)):
                 break
             raise ToolError("EXC_OUT_OF_WORKSPACE", "Door arc outside envelope")
+        executed_angle = float(sense * a)
         path.append(g)
     exit_idx = len(path)
     relative = Rotation.from_quat(path[-1].quat_xyzw) * Rotation.from_quat(q).inv()
@@ -307,6 +332,8 @@ def door(core, obj, phase, direction):
         path,
         grip_before_contact=True,
         contact=path[2].model_dump(),
+        direction=direction or "close",
+        turn_degrees=executed_angle,
     )
     pid = result["plan_id"]
     camera = core.world.active_camera
@@ -361,7 +388,30 @@ def pack(core, held, dest):
     raise ToolError("EXC_NO_SAFE_CORRIDOR", "No free support footprint")
 
 
-def special_place(core, held, dest):
+def check_release(core, request, held, dest, center, extent, retreat=None):
+    """Recheck a changed descent and exit against known neighboring bounds."""
+    protected = {s.bound_target for s in core.world.task_plan if s.completed}
+    for other in core.world.objects.values():
+        if other.object_id in {dest.object_id, held.object_id} or other.anchor_ref:
+            continue
+        if not other.pose_valid or other.status == "stale":
+            if other.object_id in protected:
+                request.reject(["offset_xyz"], "reobserve protected object first")
+            continue
+        pos = np.asarray(other.pose_world.xyz)
+        half = np.asarray(other.size_xyz) / 2
+        if pos[2] + half[2] < center[2] - extent[2] / 2:
+            continue
+        if np.all(abs(center[:2] - pos[:2]) < extent[:2] / 2 + half[:2]):
+            request.reject(["offset_xyz"], "occupied descent area; reobserve")
+        if retreat is not None:
+            a, b = retreat
+            if any(swept(a[:2], b[:2], 0.015, [(other.object_id, pos[:2], half[:2])])):
+                return False
+    return True
+
+
+def special_place(core, held, dest, request=None):
     p = core.skills.params
     axis, width, thin = axes(dest)
     h = held.size_xyz[2]
@@ -373,6 +423,30 @@ def special_place(core, held, dest):
     def tcp(point, q):
         return point - Rotation.from_quat(q).apply(offset.xyz)
 
+    cradle = (
+        dest.category == "support_region"
+        and h >= p.elongated_aspect_min * diameter
+        and width >= p.cradle_aspect_min * thin
+        and thin > 0
+    )
+    if request and (dest.enclosed_overhead or narrow(held, dest, p) or cradle):
+        request.yaw(False)
+        delta = request.vector(core.tm, "world")
+        if np.any(delta):
+            if dest.enclosed_overhead or narrow(held, dest, p):
+                request.reject(["offset_xyz"], "constrained aperture; recenter or reobserve")
+            axial = axis @ delta[:2]
+            if (
+                abs(delta[2]) > 1e-8
+                or abs(perp(axis) @ delta[:2]) > 1e-8
+                or abs(axial) + h / 2 + p.release_gap > width / 2
+            ):
+                request.reject(
+                    ["offset_xyz"], "unsupported release; use an in-bounds axial displacement"
+                )
+            center += delta
+            extent = np.r_[abs(axis) * h + abs(perp(axis)) * diameter, diameter]
+            check_release(core, request, held, dest, center, extent)
     if dest.enclosed_overhead:
         if not dest.open_outward_normal_base:
             raise ToolError("EXC_NOT_FOUND", "Missing opening direction")
@@ -433,12 +507,7 @@ def special_place(core, held, dest):
             [high, pose(goal, q)],
             [high],
         )
-    if (
-        dest.category == "support_region"
-        and h >= p.elongated_aspect_min * diameter
-        and width >= p.cradle_aspect_min * thin
-        and thin > 0
-    ):
+    if cradle:
         choices = []
         for a in [axis, -axis]:
             tilt = Rotation.from_rotvec(np.r_[perp(a), 0] * np.deg2rad(p.cradle_tilt_deg))
@@ -448,6 +517,12 @@ def special_place(core, held, dest):
             back = goal + p.cradle_retreat * np.r_[a, 0]
             path = [high, pose(goal, q)]
             retreat = [pose(back, q), pose((*back[:2], high.xyz[2]), q)]
+            if (
+                request
+                and np.any(delta)
+                and not check_release(core, request, held, dest, center, extent, (goal, back))
+            ):
+                continue
             if reachable(core, path + retreat):
                 # The folded-back wrist can collide with the base even with a valid TCP.
                 wrist_xyz = goal + Rotation.from_quat(q).apply([0, 0, -p.wrist_length_m])
@@ -456,6 +531,10 @@ def special_place(core, held, dest):
                 if reachable(core, [wrist_pose]):
                     choices.append((abs(radius - p.preferred_radius_m), path, retreat))
         if not choices:
+            if request and np.any(delta):
+                request.reject(
+                    ["offset_xyz"], "release or retreat obstructed; reduce axial displacement"
+                )
             raise ToolError("EXC_OUT_OF_WORKSPACE", "Neither cradle orientation reachable")
         _, path, retreat = min(choices, key=lambda t: t[0])
         return save(

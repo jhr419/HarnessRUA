@@ -67,7 +67,7 @@ def recalibrate(contact, stroke, tcp, pivot=None):
 
 
 def partial_grip(core, arm_id, width, actions):
-    result = core.adapter.set_contact_width(arm_id, width)
+    result = core.command("set_contact_width", arm_id, width)
     actions.append(dict(stage="partial_grip", width_m=width, result=result.model_dump(mode="json")))
     if not result.success:
         raise ToolError(result.status.value, "Preload width did not settle", execution=result)

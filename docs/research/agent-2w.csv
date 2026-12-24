@@ -1,0 +1,41 @@
+job_id,episode_uid,harness_done,objective_success,infra_crash,llm_calls,tool_calls,wall_clock_s,prompt_tokens,completion_tokens,review
+libero_10__task0__ep0,20261223_125737_libero_10__task0__ep0_4fa3,False,False,True,1,0,125.55154807597864,0,0,首轮 120 s 超时
+libero_10__task1__ep0,20261223_125934_libero_10__task1__ep0_5c04,False,False,False,2,0,115.83093048201408,0,0,退出 1 × 2
+libero_10__task2__ep0,20261223_125943_libero_10__task2__ep0_1dc8,False,False,True,1,0,89.53437202898203,0,0,退出 1，误匹配 502
+libero_10__task3__ep0,20261223_130113_libero_10__task3__ep0_b258,False,False,True,1,0,123.57398480799748,0,0,首轮 120 s 超时
+libero_10__task4__ep0,20261223_130129_libero_10__task4__ep0_0f5e,False,False,False,2,0,47.857795663003344,0,0,退出 1 × 2
+libero_10__task5__ep0,20261223_130217_libero_10__task5__ep0_4483,False,False,True,1,0,124.03235849100747,0,0,首轮 120 s 超时
+libero_10__task6__ep0,20261223_130316_libero_10__task6__ep0_51a5,True,True,False,8,13,288.4718484769983,113621,1192,decision_received
+libero_10__task7__ep0,20261223_130421_libero_10__task7__ep0_eb69,False,False,False,5,8,241.63365259001148,41513,542,decision_received
+libero_10__task8__ep0,20261223_130805_libero_10__task8__ep0_aeaa,False,False,False,2,0,76.56180753099034,0,0,退出 1 × 2
+libero_10__task9__ep0,20261223_130823_libero_10__task9__ep0_5bb7,False,False,False,13,36,300.3721150599886,192009,2333,decision_received
+libero_goal__task0__ep0,20261223_124826_libero_goal__task0__ep0_51d3,False,False,True,2,0,170.50259377300972,13283,172,decision_received
+libero_goal__task1__ep0,20261223_124916_libero_goal__task1__ep0_f135,False,False,True,1,0,124.50246206799056,0,0,首轮 120 s 超时
+libero_goal__task2__ep0,20261223_125117_libero_goal__task2__ep0_8538,False,False,True,1,0,124.1922981540265,0,0,首轮 120 s 超时
+libero_goal__task3__ep0,,False,False,True,,,0.13442061899695545,,,初始化 EMFILE
+libero_goal__task4__ep0,20261223_125121_libero_goal__task4__ep0_cc93,False,False,True,1,0,127.82950472398079,0,0,首轮 120 s 超时
+libero_goal__task5__ep0,20261223_125321_libero_goal__task5__ep0_fedf,False,False,True,1,0,124.18748580801184,0,0,首轮 120 s 超时
+libero_goal__task6__ep0,20261223_125329_libero_goal__task6__ep0_75e8,False,False,True,1,0,124.15688511999906,0,0,首轮 120 s 超时
+libero_goal__task7__ep0,20261223_125525_libero_goal__task7__ep0_cab3,False,False,True,1,0,124.20761618198594,0,0,首轮 120 s 超时
+libero_goal__task8__ep0,20261223_125533_libero_goal__task8__ep0_d26a,False,False,True,1,0,124.1393399539811,0,0,首轮 120 s 超时
+libero_goal__task9__ep0,20261223_125729_libero_goal__task9__ep0_f5d8,False,False,True,1,0,124.20960675299284,0,0,首轮 120 s 超时
+libero_object__task0__ep0,20261223_124140_libero_object__task0__ep0_28e6,False,False,True,1,0,27.429989601980196,0,0,退出 1，误匹配 502
+libero_object__task1__ep0,20261223_124207_libero_object__task1__ep0_c872,False,False,False,2,0,41.259469543991145,0,0,退出 1 × 2
+libero_object__task2__ep0,20261223_124248_libero_object__task2__ep0_2c86,False,False,False,2,0,112.57967454000027,0,0,退出 1 × 2
+libero_object__task3__ep0,20261223_124441_libero_object__task3__ep0_1469,False,False,False,2,0,79.29855173299438,0,0,退出 1 × 2
+libero_object__task4__ep0,20261223_124519_libero_object__task4__ep0_2be5,False,False,False,2,0,97.99730375400395,0,0,退出 1 × 2
+libero_object__task5__ep0,20261223_124600_libero_object__task5__ep0_d59e,False,False,False,2,0,61.995712467993144,0,0,退出 1 × 2
+libero_object__task6__ep0,20261223_124657_libero_object__task6__ep0_891e,False,False,False,2,0,54.470207067002775,0,0,退出 1 × 2
+libero_object__task7__ep0,20261223_124702_libero_object__task7__ep0_9b01,False,False,False,2,0,83.40555199701339,0,0,退出 1 × 2
+libero_object__task8__ep0,20261223_124752_libero_object__task8__ep0_adf8,False,False,False,2,0,84.48168346099555,0,0,退出 1 × 2
+libero_object__task9__ep0,,False,False,True,,,0.17568141699302942,,,初始化 EMFILE
+libero_spatial__task0__ep0,20261223_123143_libero_spatial__task0__ep0_6eab,False,False,False,2,0,58.48885901499307,0,0,退出 1 × 2
+libero_spatial__task1__ep0,20261223_123143_libero_spatial__task1__ep0_4c1e,True,True,False,8,11,193.6312470989942,114245,1079,decision_received
+libero_spatial__task2__ep0,20261223_123242_libero_spatial__task2__ep0_7fe1,False,False,False,2,0,67.55079680500785,0,0,退出 1 × 2
+libero_spatial__task3__ep0,20261223_123349_libero_spatial__task3__ep0_f049,False,False,False,2,0,103.13185860702652,0,0,退出 1 × 2
+libero_spatial__task4__ep0,20261223_123457_libero_spatial__task4__ep0_c6b0,False,False,False,2,0,79.03811545699136,0,0,退出 1 × 2
+libero_spatial__task5__ep0,20261223_123532_libero_spatial__task5__ep0_91c9,True,True,False,8,14,163.51238089700928,116492,1196,decision_received
+libero_spatial__task6__ep0,20261223_123616_libero_spatial__task6__ep0_f514,True,True,False,12,24,296.06251072199666,179318,1773,decision_received
+libero_spatial__task7__ep0,20261223_123816_libero_spatial__task7__ep0_b933,False,False,False,2,0,122.90619095301372,0,0,退出 1 × 2
+libero_spatial__task8__ep0,20261223_124019_libero_spatial__task8__ep0_d001,False,True,False,11,24,300.3584078590211,147207,1583,decision_received
+libero_spatial__task9__ep0,20261223_124112_libero_spatial__task9__ep0_99d5,False,False,False,2,0,27.49982143298257,0,0,退出 1 × 2

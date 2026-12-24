@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import yaml
 from pydantic import BaseModel, Field
 
@@ -135,38 +136,78 @@ class SkillRegistry:
         )
 
 
+def pose_key(p):
+    # Rotation matrices are continuous through quaternion sign changes.
+    return [*p.xyz, *p.to_matrix()[:3, :3].flatten().tolist()]
+
+
 def motion_signature(core, plan_id):
-    """Compare executed geometry, not names or generated plan IDs."""
+    """Geometry identity deliberately excludes camera and generated IDs."""
     path = core.world.cached_plans.get(plan_id, [])
-    if not path:
-        return {}
     meta = core.plan_meta.get(plan_id, {})
-    interaction = core.world.interaction_plans.get(plan_id)
-    ref = interaction.target_ref if interaction else meta.get("entity_ref")
-    if ref is None:
+    link = core.world.interaction_plans.get(plan_id)
+    ref = link.target_ref if link else meta.get("entity_ref")
+    if not path or not ref:
         return {}
-    pose = path[-1]
     obj = core.world.objects[ref]
-    phase = interaction.phase if interaction else meta.get("phase", meta.get("stage"))
+    phase = link.phase if link else meta.get("phase", meta.get("stage"))
+    held = sorted(k for k, v in core.world.objects.items() if v.status == "held")
     return dict(
         entity_ref=ref,
-        skill_id=meta.get("skill_id", phase),
         phase=phase,
+        skill_id=meta.get("skill_id", phase),
         approach=meta.get("approach"),
         object_xyz=[round(x, 2) for x in obj.pose_world.xyz],
-        goal=[round(x, 3) for x in (*pose.xyz, *pose.quat_xyzw)],
-        path=[[round(x, 3) for x in p.xyz] for p in path[1:-1]],
-        camera=core.world.active_camera,
-        held=[k for k, v in core.world.objects.items() if v.status == "held"],
+        goal=[*path[-1].xyz, *path[-1].quat_xyzw],
+        trajectory=[pose_key(p) for p in path],
+        grip=[
+            link.direction,
+            link.contact_index,
+            link.stroke_start,
+            link.retreat_start,
+            link.grip_before_contact,
+            link.front_width_m,
+        ]
+        if link
+        else [meta.get("grip_before_contact", False), meta.get("stage")],
+        contact_side=meta.get("contact_side"),
+        held=held,
+        attachments={
+            k: pose_key(core.world.grasp_offsets_tcp[k])
+            for k in held
+            if k in core.world.grasp_offsets_tcp
+        },
+        environment={
+            k: [*pose_key(o.pose_world), *o.size_xyz]
+            for k, o in sorted(core.world.objects.items())
+            if o.pose_valid and o.status != "stale" and not o.anchor_ref and k not in held
+        },
     )
 
 
 def prior_failure(memory, signature):
-    return (
-        next((m for m in memory if all(m.get(k) == v for k, v in signature.items())), None)
-        if signature
-        else None
-    )
+    if not signature:
+        return None
+    for record in memory:
+        if "trajectory" not in signature:
+            if all(record.get(k) == v for k, v in signature.items()):
+                return record
+            continue
+        if any(record.get(k) != signature[k] for k in ("entity_ref", "phase", "held", "grip")):
+            continue
+
+        def close(a, b, tol):
+            return np.shape(a) == np.shape(b) and np.allclose(a, b, atol=tol, rtol=0)
+
+        if not close(record.get("trajectory", []), signature["trajectory"], 0.0005):
+            continue
+        if all(
+            record.get(k, {}).keys() == signature[k].keys()
+            and all(close(record[k][i], v, tol) for i, v in signature[k].items())
+            for k, tol in (("attachments", 0.001), ("environment", 0.005))
+        ):
+            return record
+    return None
 
 
 def remember(memory, signature, error):

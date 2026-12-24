@@ -11,6 +11,7 @@ from harness_rua.core.world_state import InteractionDirection, TrackedObject3D
 from harness_rua.llm.prompt_loader import render
 
 from .geometry import ceiling, rim_options, yaw_for_axis
+from .motion_request import MotionRequest
 
 
 class ToolError(RuntimeError):
@@ -303,6 +304,7 @@ class CoreTools:
         self.placement_features = {}
         self.skills = SkillRegistry()
         self.plan_meta = {}
+        self.dispatched_segments = []
         self.rim_points = {}
         self.home_pose = adapter.get_arm_state(adapter.profile.arm_ids[0]).tcp_pose_world
         self.initial_scene_rgb = None
@@ -485,15 +487,53 @@ class CoreTools:
         direction: InteractionDirection | None = None,
         travel_m: float | None = None,
         turn_degrees: float | None = None,
+        frame: Literal["arm_base", "world"] = "arm_base",
+        contact_side: Literal["left", "right"] | None = None,
+        wrist_yaw_deg: float | None = None,
+        prefer_yaw: bool = False,
+        require_exact_offset: bool = False,
     ):
+        request = MotionRequest(
+            target_ref=target_ref,
+            phase=phase,
+            offset_xyz=offset_xyz,
+            frame=frame,
+            contact_side=contact_side,
+            wrist_yaw_deg=wrist_yaw_deg,
+            prefer_yaw=prefer_yaw,
+            require_exact_offset=require_exact_offset,
+            direction=direction,
+            travel_m=travel_m,
+            turn_degrees=turn_degrees,
+        )
+        self.adapter.sync_transforms(self.tm)
+        request.check(
+            push=bool(
+                phase == "place"
+                and self.skills.enabled
+                and self.push_ref
+                and not any(o.status == "held" for o in self.world.objects.values())
+            )
+        )
+        result = self._plan(arm_id, request)
+        result["effective"] = request.effective(self.tm, result)
+        if request.wrist_yaw_deg is not None and result.get("wrist_yaw_deg") is None:
+            result.setdefault("unmet_preferences", []).append("wrist_yaw_deg")
+        return result
+
+    def _plan(self, arm_id, request):
+        phase, target_ref, direction = request.phase, request.target_ref, request.direction
+        offset_xyz = request.vector(self.tm, "arm_base").tolist()
+        travel_m, turn_degrees = request.travel_m, request.turn_degrees
         if phase in {"pull_push", "press_turn"}:
+            request.yaw(False)
             from harness_rua.tools.interaction import InteractionTools
 
             from .task_skills import door
 
             self.adapter.sync_transforms(self.tm)
             if not any(o.status == "held" for o in self.world.objects.values()):
-                result = door(self, self.world.objects[target_ref], phase, direction)
+                result = door(self, self.world.objects[target_ref], phase, direction, request)
                 if result:
                     return result
             result = InteractionTools(self).plan(
@@ -533,10 +573,13 @@ class CoreTools:
         if phase == "place" and self.skills.enabled:
             held = next((o for o in self.world.objects.values() if o.status == "held"), None)
             if self.push_ref and not held:
-                return ts.push(self, self.world.objects[self.push_ref], tracked)
+                request.yaw(False)
+                return ts.push(
+                    self, self.world.objects[self.push_ref], tracked, request.contact_side
+                )
             if held:
                 self.placement_features.pop(held.object_id, None)
-                result = ts.special_place(self, held, tracked)
+                result = ts.special_place(self, held, tracked, request)
                 if result:
                     self.placement_features[held.object_id] = result["feature"]
                     return result
@@ -605,7 +648,14 @@ class CoreTools:
             if axis is not None
             else self.adapter.profile.default_grasp_quat_xyzw
         )
-        xyz = np.array(target_base.xyz) + np.array(offset_xyz or (0, 0, 0))
+        yaw = request.yaw(axis is None and selection["feature"] == "default" and packing is None)
+        if yaw is not None:
+            quat = tuple(
+                (Rotation.from_euler("z", yaw, degrees=True) * Rotation.from_quat(quat)).as_quat()
+            )
+            selection["wrist_yaw_deg"] = yaw
+        xyz = np.array(target_base.xyz) + np.array(offset_xyz)
+        requested_z = xyz[2]
         if (
             phase == "grasp"
             and tracked.support_z is not None
@@ -619,7 +669,31 @@ class CoreTools:
             )
             support_base_z = self.tm.transform_pose(support_point, "arm_base").xyz[2]
             xyz[2] = max(xyz[2], support_base_z + min(0.018, 0.4 * tracked.protrusion_m))
+        if xyz[2] != requested_z:
+            if request.require_exact_offset:
+                request.reject(["offset_xyz"], "below support clearance; raise grasp")
+            selection["offset_adjustment_m"] = [0.0, 0.0, float(xyz[2] - requested_z)]
         if phase == "place":
+            if any(offset_xyz):
+                world_delta = request.vector(self.tm, "world")
+                if (
+                    packing is not None
+                    or np.any(np.abs(world_delta[:2]) > np.asarray(tracked.size_xyz[:2]) / 2)
+                    or abs(world_delta[2]) > 0.02
+                ):
+                    request.reject(
+                        ["offset_xyz"], "outside release margin or shared support; recenter"
+                    )
+                held = next((o for o in self.world.objects.values() if o.status == "held"), None)
+                if held:
+                    extent = np.array(held.size_xyz)
+                    if np.any(world_delta[:2]) and np.any(
+                        2 * abs(world_delta[:2]) + extent[:2] > tracked.size_xyz[:2]
+                    ):
+                        request.reject(["offset_xyz"], "insufficient footprint margin; recenter")
+                    ts.check_release(
+                        self, request, held, tracked, np.array(target.xyz) + world_delta, extent
+                    )
             width = min(tracked.size_xyz[:2])
             held_height = max(
                 (obj.size_xyz[2] for obj in self.world.objects.values() if obj.status == "held"),
@@ -632,7 +706,8 @@ class CoreTools:
                     offset_in_base = Rotation.from_quat(quat).apply(offset.xyz)
                     # Prefer a yaw that brings an eccentric grip back inside the dexterous region.
                     if (
-                        np.linalg.norm(offset_in_base[:2]) > 0.03
+                        yaw is None
+                        and np.linalg.norm(offset_in_base[:2]) > 0.03
                         and self.adapter.profile.max_reach_xy
                     ):
                         limit = 0.95 * self.adapter.profile.max_reach_xy
@@ -682,7 +757,7 @@ class CoreTools:
             Pose3D(xyz=(xyz[0], xyz[1], safe), quat_xyzw=quat, frame_id="arm_base"),
             Pose3D(xyz=tuple(xyz), quat_xyzw=quat, frame_id="arm_base"),
         ]
-        if phase == "place" and width >= 0.08:
+        if phase == "place" and width >= 0.08 and not any(offset_xyz):
             # Only move inward if the offset-compensated TCP is genuinely unreachable.
             radius = np.linalg.norm(xyz[:2])
             if radius > 0:
@@ -718,7 +793,7 @@ class CoreTools:
         for pose in world_poses:
             self._check_pose(pose)
         plan_id = f"plan_{len(self.world.cached_plans)}"
-        self.world.cached_plans[plan_id] = world_poses
+        self.world.cached_plans[plan_id] = tuple(world_poses)
         self.plan_meta[plan_id] = selection
         return {
             **selection,
@@ -736,12 +811,30 @@ class CoreTools:
             obj.center_pose_world or obj.pose_world, "ee_tcp"
         )
 
+    gate = None
+
+    def command(self, method, *args, **kwargs):
+        if self.gate:
+            return self.gate.dispatch(method, *args, **kwargs)
+        if method in ("follow_waypoints", "step_cartesian_delta"):
+            args = (*args, self.cancel_token)
+        return getattr(self.adapter, method)(*args, **kwargs)
+
+    def record_segment(self, stage, poses):
+        self.dispatched_segments.append(
+            dict(stage=stage, targets=[p.model_dump(mode="json") for p in poses])
+        )
+
     def exec_motion(self, arm_id: str, plan_id: str):
         self.world.verified_done = False
         if self.engaged_interaction() is not None:
             raise ToolError(
                 "EXC_INTERACTION_ENGAGED", "Release contact before starting another plan"
             )
+        if self.plan_meta.get(plan_id, {}).get("revoked"):
+            raise ToolError("EXC_STALE_PLAN")
+        if self.gate:
+            self.gate.check(plan_id)
         poses = self.world.cached_plans[plan_id]
         for pose in poses:
             self._check_pose(pose)
@@ -756,7 +849,13 @@ class CoreTools:
                 kwargs["transit"] = True
             if "stage" in meta:
                 kwargs["speed_limit"] = 0.2
-        result = self.adapter.follow_waypoints(arm_id, poses, self.cancel_token, **kwargs)
+        if self.gate:
+            self.gate.tool = {
+                "name": "exec_motion",
+                "arguments": dict(arm_id=arm_id, plan_id=plan_id),
+            }
+        self.record_segment("motion", poses)
+        result = self.command("follow_waypoints", arm_id, poses, **kwargs)
         if not result.success:
             from .transfer import settled
 
@@ -774,7 +873,7 @@ class CoreTools:
         self.world.verified_done = False
         if action not in {"open", "close"}:
             raise ValueError("action must be open or close")
-        result = self.adapter.set_gripper(arm_id, float(action == "open"))
+        result = self.command("set_gripper", arm_id, float(action == "open"))
         if not result.success:
             raise ToolError(result.status.value, result.message, execution=result)
         if action == "open":
@@ -810,7 +909,7 @@ class CoreTools:
         target = tcp.model_copy(update={"xyz": (tcp.xyz[0], tcp.xyz[1], self._safe_height())})
         world = self.tm.transform_pose(target, "world")
         self._check_pose(world)
-        result = self.adapter.follow_waypoints(arm_id, [world], self.cancel_token)
+        result = self.command("follow_waypoints", arm_id, [world])
         if not result.success:
             raise ToolError(result.status.value, execution=result)
         return result.model_dump(mode="json")
@@ -858,14 +957,12 @@ class CoreTools:
                     raise ToolError("EXC_GRASP_UNCONFIRMED", "Held object not visible")
                 held_pose, _ = self.tm.unproject_bbox_median(frame, detection.bbox)
                 measured = self.tm.transform_pose(held_pose, "ee_tcp")
-                prior = self.world.grasp_offsets_tcp.get(target_ref)
-                if prior is None:
-                    self.world.grasp_offsets_tcp[target_ref] = measured
-                elif np.linalg.norm(np.array(measured.xyz[:2]) - prior.xyz[:2]) < 0.03:
-                    fused = (np.array(measured.xyz) + prior.xyz) / 2
-                    self.world.grasp_offsets_tcp[target_ref] = measured.model_copy(
-                        update={"xyz": tuple(fused)}
+                prior = self.world.grasp_offsets_tcp.pop(target_ref, None)
+                if prior and np.linalg.norm(np.subtract(measured.xyz[:2], prior.xyz[:2])) >= 0.03:
+                    raise ToolError(
+                        "EXC_GRASP_UNCONFIRMED", "Measured attachment conflicts with prediction"
                     )
+                self.world.grasp_offsets_tcp[target_ref] = measured
             tracked.status = "held"
             tracked.pose_valid = False
         elif mode == "done":
