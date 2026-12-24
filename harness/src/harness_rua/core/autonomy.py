@@ -15,6 +15,52 @@ OBJECT = "perc_get_object_geometry"
 REGION = "perc_get_region_geometry"
 
 
+def recovery_tools(e):
+    tools = [
+        "recov_adjust_view",
+        "recov_reset_safe",
+        "recov_move_delta",
+        "plan_motion",
+        "perc_detect_target",
+        "perc_project_3d",
+    ]
+    if e.target_ref in e.world.objects and (
+        e.state_id == "VERIFY_GRASP"
+        or (e.state_id == "VERIFY_DONE" and e.dest_ref in e.world.objects)
+    ):
+        tools.append("verify_physical_state")
+    return tuple(tools)
+
+
+def denied_request(e, requests):
+    allowed = recovery_tools(e)
+    for call in requests:
+        name = call.get("name")
+        args = call.get("arguments", {})
+        if name not in allowed or not isinstance(args, dict):
+            return name, "tool unavailable in this recovery state"
+        if args.get("arm_id", e.primary_arm_id) != e.primary_arm_id or (
+            "camera_id" in args and args["camera_id"] not in e.adapter.profile.camera_ids
+        ):
+            return name, "arm or camera outside current observation"
+        if name == "verify_physical_state":
+            grasp = e.state_id == "VERIFY_GRASP"
+            if (
+                args.get("arm_id") != e.primary_arm_id
+                or not args.get("camera_id")
+                or args.get("target_ref") != e.target_ref
+                or args.get("mode") != ("grasp" if grasp else "done")
+                or args.get("dest_ref") != (None if grasp else e.dest_ref)
+                or (not grasp and e.dest_ref not in e.world.objects)
+                or set(args) - {"arm_id", "camera_id", "target_ref", "dest_ref", "mode"}
+            ):
+                return (
+                    name,
+                    "verification must match the failed phase, current arm, target and destination",
+                )
+    return None
+
+
 def charge(engine):
     if (
         getattr(engine, "extra_rounds", 0) + getattr(engine, "turn", 0) >= engine.max_turns
@@ -86,8 +132,14 @@ class Decision:
             }[name]
             if args.get(key) not in self.allowed[name]:
                 raise ToolError("EXC_QUERY_SCOPE")
-            if actor == "model" and name == PLAN and args.get("limit", 4) > 4:
-                raise ToolError("EXC_QUERY_LIMIT")
+            if (
+                actor == "model"
+                and name == PLAN
+                and type(args.get("limit")) is int
+                and args["limit"] > 4
+            ):
+                self.audit("query_capped", name=name, requested=args["limit"], effective=4)
+                args = dict(args, limit=4)
             result = self.tools.call(name, args)
         except (ValueError, TypeError, ToolError) as ex:
             self.audit("query_denied", actor=actor, name=name, arguments=args, reason=str(ex))
@@ -110,26 +162,38 @@ class Decision:
         while True:
             if e.token.is_cancelled:
                 raise ToolError("TIMEOUT")
-            context = dict(
-                observation_id=self.scene.observation_id,
-                remaining=2 - self.rounds,
-                allowed_refs=self.allowed,
-                schemas={k: QUERIES[k].model_json_schema() for k, v in self.allowed.items() if v},
-                results=history,
-            )
-            payload = render("autonomous_tools") + "\n" + json.dumps(context, ensure_ascii=False)
-            request = [
-                *messages[:-1],
-                {**last, "content": [*last["content"], dict(type="text", text=payload)]},
-            ]
+
+            def build(rounds):
+                context = dict(
+                    observation_id=self.scene.observation_id, remaining=2 - rounds, results=history
+                )
+                if rounds < 2:
+                    context.update(
+                        allowed_refs=self.allowed,
+                        schemas={
+                            k: QUERIES[k].model_json_schema() for k, v in self.allowed.items() if v
+                        },
+                    )
+                    if PLAN in context["schemas"]:
+                        context["schemas"][PLAN]["properties"]["limit"]["maximum"] = 4
+                payload = (
+                    render("autonomous_tools" if rounds < 2 else "final_decision")
+                    + "\n"
+                    + json.dumps(context, ensure_ascii=False)
+                )
+                return [
+                    *messages[:-1],
+                    {**last, "content": [*last["content"], dict(type="text", text=payload)]},
+                ]
+
             if e.experience:
                 e.experience.rounds = self.rounds
                 try:
-                    result = e.experience.complete(e, request, self.purpose)
+                    result = e.experience.complete(e, messages, self.purpose, refresh=build)
                 finally:
                     self.rounds = e.experience.rounds
             else:
-                result = e.llm.complete(request, purpose=self.purpose)
+                result = e.llm.complete(build(self.rounds), purpose=self.purpose)
             if (
                 not isinstance(result, dict)
                 or (result.get("tool_calls") and self.purpose != "recovery")
@@ -164,15 +228,21 @@ class Decision:
         e = self.engine
         response = {}
         rejected = {}
-        self.automatic(PLAN, step_ref=self.step.ref)
+        self.automatic(
+            PLAN, step_ref=self.step.ref, limit=8 if self.step.action == "planar_push" else 16
+        )
         while True:
             for cid, row in self.rows.items():
                 if cid not in self.checks:
                     self.automatic(CHECK, candidate_id=cid)
                 result = self.checks[cid]
-                if result["data"]["verdict"] != "feasible" or (
-                    required and row["contact_side"] != required
-                ):
+                data = result["data"]
+                row.update(
+                    verdict=data["verdict"],
+                    unknown_reasons=data.get("unknown_reasons", []),
+                    nearest_clearance_m=data.get("nearest_clearance_m"),
+                )
+                if data["verdict"] == "blocked" or (required and row["contact_side"] != required):
                     rejected[cid] = dict(
                         reason=result["unknown"] or result["data"]["verdict"],
                         conflicts=[
@@ -182,12 +252,24 @@ class Decision:
                         ],
                         required_side=required,
                     )
-            viable = [k for k in self.rows if k not in rejected]
+            possible = [k for k in self.rows if k not in rejected]
+            certified = [k for k in possible if self.rows[k]["verdict"] == "feasible"]
+            provisional = [k for k in possible if self.rows[k]["verdict"] == "unknown"]
+
+            def risk(k):
+                row = self.rows[k]
+                gap = row["nearest_clearance_m"]
+                return (len(row["unknown_reasons"]), -gap if gap is not None else float("inf"))
+
+            viable = certified or sorted(provisional, key=risk)
+            for k, row in self.rows.items():
+                row["provisional_unknown"] = not certified and k in provisional
             self.audit(
                 "candidates",
                 candidates=list(self.rows.values()),
                 rejected=rejected,
-                feasible=viable,
+                feasible=certified,
+                selectable=viable,
             )
             if not e.autonomous_tools_enabled:
                 cid = next(iter(viable), None)
@@ -215,7 +297,7 @@ class Decision:
                     reason=rejected.get(str(cid), "invalid choice"),
                 )
                 if self.rounds >= 2:
-                    raise ToolError("EXC_NO_SAFE_CANDIDATE")
+                    raise ToolError("EXC_INVALID_SELECTION" if viable else "EXC_NO_SAFE_CANDIDATE")
                 charge(e)
                 self.rounds += 1
             info = dict(
@@ -225,7 +307,8 @@ class Decision:
                 steps=[s.model_dump(mode="json") for s in e.world.task_plan],
                 allow_replan=planning.can_replan(e),
                 options=list(self.rows.values()),
-                feasible=viable,
+                feasible=certified,
+                selectable=viable,
                 rejected=rejected,
                 last_rejected=response.get("candidate_id"),
                 contact_side=required,
@@ -305,6 +388,7 @@ def plan(e, dest, required=None):
         observation_id=scene.observation_id,
         entity_ref=e.target_ref,
         dest_ref=dest,
+        provisional_unknown=session.rows[cid]["provisional_unknown"],
         feature="planar_push" if candidate.mode == "push" else "joint_transfer",
         contact_side=candidate.side,
         stages=[n.stage for n in nodes],

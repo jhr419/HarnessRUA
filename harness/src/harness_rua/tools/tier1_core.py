@@ -807,9 +807,10 @@ class CoreTools:
             return
         self.adapter.sync_transforms(self.tm)
         obj = self.world.objects[target_ref]
-        self.world.grasp_offsets_tcp[target_ref] = self.tm.transform_pose(
-            obj.center_pose_world or obj.pose_world, "ee_tcp"
-        )
+        center = obj.center_pose_world or obj.pose_world
+        if not self.gt and obj.rim_center:
+            center = center.model_copy(update=dict(xyz=(*obj.rim_center, center.xyz[2])))
+        self.world.grasp_offsets_tcp[target_ref] = self.tm.transform_pose(center, "ee_tcp")
 
     gate = None
 
@@ -847,7 +848,7 @@ class CoreTools:
         if getattr(self.adapter, "staged_release", False):
             if meta.get("transit"):
                 kwargs["transit"] = True
-            if "stage" in meta:
+            if "stage" in meta or meta.get("provisional_unknown"):
                 kwargs["speed_limit"] = 0.2
         if self.gate:
             self.gate.tool = {
@@ -923,6 +924,7 @@ class CoreTools:
         dest_ref: str | None = None,
         direction: InteractionDirection | None = None,
     ):
+        evidence = {}
         if mode == "interact":
             from harness_rua.tools.interaction import InteractionTools
 
@@ -948,20 +950,10 @@ class CoreTools:
             if self.gt:
                 self.gt.grasp(tracked, arm.tcp_pose_world)
             elif profile.track_held_pose:
-                frame = self.adapter.get_camera_frame(camera_id)
-                anchor = self.tm.project_world_to_pixel_1000(arm.tcp_pose_world, frame)
-                self.focus_camera, self.focus_anchor = camera_id, anchor
-                desc = render("verify_held", tracked_label=tracked.label, anchor=anchor)
-                detection = self.detector.detect(frame, desc, purpose="verify_held")
-                if not detection.found or detection.bbox is None:
-                    raise ToolError("EXC_GRASP_UNCONFIRMED", "Held object not visible")
-                held_pose, _ = self.tm.unproject_bbox_median(frame, detection.bbox)
-                measured = self.tm.transform_pose(held_pose, "ee_tcp")
-                prior = self.world.grasp_offsets_tcp.pop(target_ref, None)
-                if prior and np.linalg.norm(np.subtract(measured.xyz[:2], prior.xyz[:2])) >= 0.03:
-                    raise ToolError(
-                        "EXC_GRASP_UNCONFIRMED", "Measured attachment conflicts with prediction"
-                    )
+                from .observed_geometry import held_offset
+
+                prior = self.world.grasp_offsets_tcp.get(target_ref)
+                measured = held_offset(self, tracked, arm.tcp_pose_world, camera_id, prior)
                 self.world.grasp_offsets_tcp[target_ref] = measured
             tracked.status = "held"
             tracked.pose_valid = False
@@ -981,6 +973,15 @@ class CoreTools:
             if re.search(r"\b(plate|stove|saucer|burner)\b", destination.label.lower()):
                 effective_radius = min(0.03, effective_radius)
             cameras = [camera_id] + [c for c in profile.camera_ids if c != camera_id][:1]
+            from .observed_geometry import rim_fit, stable_center
+
+            centered = (
+                tracked.grasp_feature == "rim"
+                and destination.category == "support_region"
+                and not self.placement_features.get(target_ref)
+            )
+            if centered:
+                effective_radius = min(effective_radius, 0.018)
             observations = []
             confirmed = self.gt.placed(tracked, destination, effective_radius) if self.gt else None
             for view in [] if self.gt else cameras:
@@ -1005,6 +1006,10 @@ class CoreTools:
                 # Compute the candidate without mutating the tracked object's identity/pose.
                 measured, _ = self.tm.unproject_bbox_median(frame, box)
                 center = self.tm.estimate_object_center(frame, box)
+                if tracked.rim_radius:
+                    fit = rim_fit(self.tm, frame, box, tracked.rim_radius)
+                    if fit:
+                        center = center.model_copy(update=dict(xyz=(*fit, center.xyz[2])))
                 distance = float(np.linalg.norm(np.array(center.xyz[:2]) - goal[:2]))
                 observations.append(f"{view}: distance={distance:.6f} m")
                 if self.push_ref == target_ref:
@@ -1018,6 +1023,16 @@ class CoreTools:
                         observations.append(f"{view}: unconfirmed table support")
                         continue
                 if distance < effective_radius:
+                    if (
+                        centered
+                        and hasattr(self.adapter, "hold_position")
+                        and (
+                            not self.gate or self.gate.engine.dispatcher.state_id != "LLM_RECOVERY"
+                        )
+                    ):
+                        evidence = stable_center(
+                            self, frame, box, tracked, center, goal, effective_radius
+                        )
                     confirmed = (measured, center, view)
                     break
             if confirmed is None:
@@ -1032,6 +1047,7 @@ class CoreTools:
         else:
             raise ValueError("Unknown verification mode")
         return {
+            **evidence,
             "verified": True,
             "mode": mode,
             "gripper_width_m": arm.gripper_width_m,

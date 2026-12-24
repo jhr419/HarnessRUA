@@ -106,6 +106,15 @@ def support(scene, dest):
     return None
 
 
+def cradle(b, surface):
+    return (
+        surface is not None
+        and "support normal" not in surface.unknown
+        and max(b.size[:2]) >= 2.4 * min(b.size[:2])
+        and abs(surface.axes[:, 2] @ b.axes[:, int(b.size[1] > b.size[0])]) < 0.1
+    )
+
+
 def region_summary(scene, b):
     surface = support(scene, b)
     unknown = list(b.unknown)
@@ -134,6 +143,11 @@ def region_summary(scene, b):
             semantic_ref=b.ref,
             support_ref=surface.ref if surface else None,
             normal=up,
+            support_type="cradle_slot"
+            if cradle(b, surface)
+            else "plane"
+            if up is not None
+            else "unknown",
             slot_axis=slot,
             opening=opening,
             edges=[o.ref for o in near if o.kind == "wall"],

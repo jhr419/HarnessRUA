@@ -15,7 +15,7 @@ from pydantic_core import to_jsonable_python
 from scipy.spatial.transform import Rotation
 
 from harness_rua.core.event_log import ActionEvent
-from harness_rua.core.types import Pose3D
+from harness_rua.core.types import ExecutionResult, Pose3D
 from harness_rua.llm.redaction import redact
 from harness_rua.tools.tier1_core import ToolError
 
@@ -267,17 +267,32 @@ class ActionGate:
                                 "value",
                                 "SUCCESS" if op == "hold_position" else "ERROR",
                             )
+                            # A synchronous controller can report a measured failure.
+                            # Missing endpoints and transport errors remain fail-closed.
+                            measured = (
+                                isinstance(result, ExecutionResult)
+                                and result.final_tcp_world is not None
+                                and result.final_tcp_world.frame_id == "world"
+                                and np.isfinite(result.final_tcp_world.xyz).all()
+                            )
+                            receipt["execution_status"] = code
                             status = (
                                 "stopped"
                                 if e.token.is_cancelled or code in ("PREEMPTED", "ESTOP")
                                 else "unknown"
-                                if code in ("TIMEOUT", "ERROR")
+                                if code == "ERROR"
+                                or (code == "TIMEOUT" and not measured)
+                                or (
+                                    op != "hold_position"
+                                    and not isinstance(result, ExecutionResult)
+                                )
                                 else "executed"
                                 if code == "SUCCESS"
                                 else "blocked"
                             )
                             if (
                                 op == "follow_waypoints"
+                                and measured
                                 and code in ("COLLISION", "TIMEOUT")
                                 and not e.token.is_cancelled
                             ):
@@ -296,6 +311,11 @@ class ActionGate:
                                 receipt["contacts"] = getattr(e.adapter, "latest_contacts", None)
                             receipt["release_requested"] = op == "set_gripper" and params[-1] == 1
                 receipt["after"] = self.sample()
+                after = receipt["after"]
+                if not np.isfinite(
+                    [*after["xyz"], *after["quat"], *after["joints"], after["width"]]
+                ).all():
+                    raise ValueError("Invalid controller readback")
             except Exception as exc:
                 receipt.update(status="unknown", reason=type(exc).__name__)
             finally:

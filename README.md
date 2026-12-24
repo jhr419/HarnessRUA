@@ -1,6 +1,6 @@
 # HarnessRUA
 
-> **baseline/v0.5** · 研究基线，阶段 C M11。见[研究版本、改动及逐集实验数据](docs/research/README.md)。后续研究使用 [research/v0.5](https://github.com/jhr419/HarnessRUA/tree/research/v0.5)。
+> **exp/01-recovery** · 恢复权限、预检与 OBS 实验。见[研究版本、改动及逐集实验数据](docs/research/README.md)。后续研究使用 [research/v0.5](https://github.com/jhr419/HarnessRUA/tree/research/v0.5)。
 
 > `main` 分支为纯 CLI 轻量内核，零前端或 Web 服务依赖。如需可视化运行台、多任务实时画面监控、帧级回放透视和一键失败诊断包导出，请执行 `git checkout workbench`。
 

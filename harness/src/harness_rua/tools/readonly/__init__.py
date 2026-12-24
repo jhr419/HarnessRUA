@@ -143,7 +143,7 @@ class ReadOnlyTools:
         seen = set()
         rejected = []
         try:
-            for plan in generate(scene, step, q.constraints, self._bounds):
+            for plan in generate(scene, step, q.constraints, self._bounds, expanded=q.limit > 4):
                 key = plan.path_key
                 if key in seen:
                     continue

@@ -31,6 +31,7 @@ def measurements(result):
         "relative_error_m",
         "bottom_from_region_m",
         "center_distance_m",
+        "settling_shift_m",
         "direction",
         "note",
     )

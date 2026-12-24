@@ -126,3 +126,101 @@ def verify_depth(obj, before, frame, threshold):
     valid = np.isfinite(pre) & np.isfinite(post) & (pre > 0) & (post > 0)
     if not valid.any() or np.percentile(abs(pre[valid] - post[valid]), 90) < threshold:
         raise ToolError("EXC_INTERACTION_UNCONFIRMED", "Insufficient panel depth change")
+
+
+def rim_fit(tm, frame, box, radius):
+    """Fit the upper contour only with broad angular coverage and a consistent scale."""
+    points, _ = tm._extract_foreground_points(frame, box)
+    xy = points[points[:, 2] >= np.percentile(points[:, 2], 85) - 0.003, :2]
+    if len(xy) < 20:
+        return None
+    # Trim outliers (finger pads, edges of a neighbouring support).
+    for _ in range(3):
+        design = np.column_stack((2 * xy, np.ones(len(xy))))
+        x, y, _ = np.linalg.lstsq(design, (xy**2).sum(axis=1), rcond=None)[0]
+        delta = xy - [x, y]
+        dist = np.linalg.norm(delta, axis=1)
+        r = np.median(dist)
+        mask = abs(dist - r) < max(0.004, r * 0.12)
+        if mask.sum() < max(15, len(xy) * 0.55):
+            return None
+        xy = xy[mask]
+    angles = np.sort(np.arctan2(delta[mask, 1], delta[mask, 0]))
+    if (
+        np.diff(np.r_[angles, angles[0] + 2 * np.pi]).max() > np.pi / 2
+        or not 0.7 * radius < r < 1.4 * radius
+    ):
+        return None
+    return (float(x), float(y))
+
+
+def held_offset(core, tracked, tcp, camera_id, prior):
+    wrist = "robot0_eye_in_hand"
+    views = list(
+        dict.fromkeys(
+            [
+                v
+                for v in (wrist, camera_id, *core.adapter.profile.camera_ids)
+                if v in core.adapter.profile.camera_ids or v == camera_id
+            ]
+        )
+    )
+    for view in views:
+        frame = core.adapter.get_camera_frame(view)
+        if (
+            frame.camera_id != view
+            or not np.isfinite(frame.cam_to_world).all()
+            or not np.isfinite(frame.K).all()
+            or abs(np.linalg.det(frame.K)) < 1e-9
+        ):
+            continue
+        anchor = core.tm.project_world_to_pixel_1000(tcp, frame)
+        core.focus_camera, core.focus_anchor = view, anchor
+        desc = render("verify_held", tracked_label=tracked.label, anchor=anchor)
+        detection = core.detector.detect(frame, desc, purpose="verify_held")
+        if not detection.found or detection.bbox is None or detection.confidence < 0.3:
+            if "multiple" in detection.note.lower():
+                break
+            continue
+        box = detection.bbox
+        try:
+            center = core.tm.estimate_object_center(frame, box)
+            fit = (
+                rim_fit(core.tm, frame, box, tracked.rim_radius)
+                if tracked.rim_radius and view == wrist
+                else None
+            )
+        except ValueError:
+            continue
+        if fit:
+            center = center.model_copy(update=dict(xyz=(*fit, center.xyz[2])))
+        measured = core.tm.transform_pose(center, "ee_tcp")
+        if prior is None:
+            return measured
+        delta = np.subtract(measured.xyz, prior.xyz)
+        if abs(delta[2]) > max(0.04, tracked.size_xyz[2]) or np.linalg.norm(delta[:2]) >= 0.03:
+            continue
+        if tracked.grasp_feature == "rim":
+            if fit is None:
+                return prior
+            return prior.model_copy(update=dict(xyz=(*measured.xyz[:2], prior.xyz[2])))
+        return measured
+    raise ToolError("EXC_GRASP_UNCONFIRMED", "No consistent attachment observation")
+
+
+def stable_center(core, frame, box, tracked, center, goal, limit):
+    """Resample the same ROI with a stationary camera after a previewed hold."""
+    core.command("hold_position", 0.2)
+    later = core.adapter.get_camera_frame(frame.camera_id)
+    if later.timestamp <= frame.timestamp or not np.allclose(
+        later.cam_to_world, frame.cam_to_world, atol=0.005
+    ):
+        raise ToolError("EXC_PLACE_MISSED", "No fresh stationary observation")
+    observed = core.tm.estimate_object_center(later, box)
+    fit = rim_fit(core.tm, later, box, tracked.rim_radius) if tracked.rim_radius else None
+    xyz = (*fit, observed.xyz[2]) if fit else observed.xyz
+    drift = float(np.linalg.norm(np.subtract(xyz, center.xyz)))
+    distance = float(np.linalg.norm(xyz[:2] - goal[:2]))
+    if drift > 0.008 or distance >= limit:
+        raise ToolError("EXC_PLACE_MISSED", f"shift={drift:.4f} m, center error={distance:.4f} m")
+    return dict(center_distance_m=distance, settling_shift_m=drift)

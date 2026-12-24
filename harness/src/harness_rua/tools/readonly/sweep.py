@@ -5,7 +5,7 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .geometry import support
+from .geometry import cradle, support
 
 
 def gaps(left, right):
@@ -92,7 +92,8 @@ def _segment(a, b, item, obstacles, plan, allowed_support, p):
         elif nearest is None or lower < nearest["gap_m"]:
             nearest = dict(pair=pair, gap_m=lower)
         if lower < threshold - 1e-10:
-            hits = np.flatnonzero(raw < threshold - 1e-10)
+            # Clearance margins alone are not sampled penetrations.
+            hits = np.flatnonzero(raw < min(0, threshold) - 1e-10)
             j = int(hits[0]) if hits.size else i
             event = dict(
                 pair=pair,
@@ -109,7 +110,14 @@ def _segment(a, b, item, obstacles, plan, allowed_support, p):
             b.attached or b.stage in {"grasp", "release", "contact", "push", "retreat"}
         )
         compare(part, box, item.ref, payload, touch, True)
+    # Conservative broad phase encloses every sampled OBB plus interpolation error.
+    boxes = [*hands.values(), payload]
+    lower = np.min([np.min(v[0], axis=0) - np.linalg.norm(v[2]) for v in boxes], axis=0)
+    upper = np.max([np.max(v[0], axis=0) + np.linalg.norm(v[2]) for v in boxes], axis=0)
     for o in obstacles:
+        half = abs(o.axes) @ o.size / 2 + error + p.clearance_m
+        if np.any(o.xyz + half < lower) or np.any(o.xyz - half > upper):
+            continue
         static = o.xyz, o.axes, np.array(o.size) / 2
         for part, box in hands.items():
             compare(part, box, o.ref, static)
@@ -142,7 +150,10 @@ def _segment(a, b, item, obstacles, plan, allowed_support, p):
                     permitted = True
             compare("payload", payload, o.ref, static, permitted)
     if b.attached and not all([finger, item.ref] in allowed for finger in ("finger_l", "finger_r")):
-        uncertain.append(dict(reason="bilateral payload contact unconfirmed"))
+        # A measured eccentric attachment can have only one pad on the
+        # enclosing box. Keep missing contact evidence explicit for predictions.
+        if plan.mode != "measured" or not any(name == item.ref for _, name in allowed):
+            uncertain.append(dict(reason="bilateral payload contact unconfirmed"))
     if b.stage in {"grasp", "contact", "push"} and not any(
         k.startswith("finger") and name == item.ref for k, name in allowed
     ):
@@ -191,12 +202,30 @@ def evaluate(scene, plan, p):
         extent = abs(surface.axes.T @ last.to_matrix()[:3, :3]) @ item.size / 2
         if abs(rel[2] - extent[2] - surface.size[2] / 2) > p.contact_tol_m:
             unknown.append("support contact not established")
-        if np.any(abs(rel[:2]) + extent[:2] > np.array(surface.size[:2]) / 2 + p.contact_tol_m):
+        bounds = np.array(surface.size[:2]) / 2 + p.contact_tol_m
+        if cradle(dest, surface):
+            axis = dest.axes[:, int(dest.size[1] > dest.size[0])]
+            delta = np.subtract(last.xyz, dest.xyz)
+            span = abs(axis @ last.to_matrix()[:3, :3]) @ item.size / 2
+            if abs(axis @ delta) + span > max(dest.size[:2]) / 2 + p.contact_tol_m or np.any(
+                abs(rel[:2]) > bounds
+            ):
+                unknown.append("cradle center or longitudinal fit unconfirmed")
+        elif np.any(abs(rel[:2]) + extent[:2] > bounds):
             unknown.append("insufficient support footprint")
     blocked = any(s["conflicts"] for s in segments)
     verdict = "blocked" if blocked else "unknown" if unknown else "feasible"
     return dict(
         verdict=verdict,
+        unknown_reasons=list(
+            dict.fromkeys(
+                unknown
+                + [v["reason"] for seg in segments for v in seg["uncertain"] if "reason" in v]
+            )
+        ),
+        nearest_clearance_m=min(
+            (s["nearest"]["gap_m"] for s in segments if s["nearest"]), default=None
+        ),
         segments=segments,
         checked=["finger_l", "finger_r", "palm", "wrist", "payload", "supplied obstacles"],
         unchecked=([] if scene.workspace else ["TCP reach"])

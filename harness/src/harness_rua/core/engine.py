@@ -17,7 +17,7 @@ from harness_rua.core.types import CancelToken
 from harness_rua.llm.client import is_infrastructure_error
 from harness_rua.llm.prompt_loader import render
 from harness_rua.runner.budget import EpisodeBudgetExceeded
-from harness_rua.tools.registry import ToolDispatcher, tool_schemas
+from harness_rua.tools.registry import ToolDispatcher
 from harness_rua.tools.tier1_core import CoreTools, ToolError
 
 
@@ -203,8 +203,10 @@ class HarnessEngine:
         )
         from harness_rua.tools.geometry import ceiling
 
+        rim = self.core.plan_meta.get(self.plan_id, {}).get("feature") == "rim"
         z = min(
-            max(tcp.xyz[2], self.core._safe_height()), ceiling(self.adapter.profile, tcp.xyz[:2])
+            max(tcp.xyz[2] + (0.10 if rim else 0), self.core._safe_height()),
+            ceiling(self.adapter.profile, tcp.xyz[:2]),
         )
         goal = tcp.model_copy(update={"xyz": (tcp.xyz[0], tcp.xyz[1], z)})
         pid = f"plan_{len(self.world.cached_plans)}"
@@ -616,9 +618,8 @@ class HarnessEngine:
         )
         self.logger.state_id = "LLM_RECOVERY"
         self.dispatcher.state_id = "LLM_RECOVERY"
-        self.dispatcher.allowed_tools = tuple(
-            s["function"]["name"] for s in tool_schemas() if s["function"]["name"] != "exec_motion"
-        )
+        self.dispatcher.allowed_tools = autonomy.recovery_tools(self)
+        last_denial = None
         budget = self.exceptions["LLM_RECOVERY"].max_steps
         used = 0
         feedback = ""
@@ -639,6 +640,7 @@ class HarnessEngine:
                             dict(
                                 allow_replan=planning.can_replan(self),
                                 remaining_budget=budget - used + 1,
+                                allowed_recovery_tools=self.dispatcher.allowed_tools,
                                 target_ref=self.target_ref,
                                 dest_ref=self.dest_ref,
                                 failed_state=self.state_id,
@@ -665,21 +667,25 @@ class HarnessEngine:
                     self.reason = "Recovery requested safe stop"
                     return "SAFE_STOP"
                 calls = response.get("tool_calls", [])
-                if self.autonomous_tools_enabled:
-                    for request in calls:
-                        name = request.get("name")
-                        arguments = request.get("arguments", {})
-                        if (
-                            name
-                            not in {
-                                "recov_adjust_view",
-                                "recov_reset_safe",
-                                "recov_move_delta",
-                                "plan_motion",
-                            }
-                            or arguments.get("arm_id", self.primary_arm_id) != self.primary_arm_id
-                        ):
-                            raise ToolError("EXC_UNAUTHORIZED_TOOL")
+                denial = autonomy.denied_request(self, calls)
+                if denial:
+                    name, reason = denial
+                    key = (name, self.world.scene_version, self.world.active_camera)
+                    detail = dict(
+                        error="EXC_UNAUTHORIZED_TOOL",
+                        denied_tool=name,
+                        reason=reason,
+                        allowed_recovery_tools=self.dispatcher.allowed_tools,
+                        repeat=key == last_denial,
+                    )
+                    feedback = json.dumps(detail)
+                    planning.decision(self, "recovery", "rejected", **detail)
+                    self.reason = "EXC_UNAUTHORIZED_TOOL"
+                    if key == last_denial:
+                        break
+                    last_denial = key
+                    continue
+                last_denial = None
                 if response.get("decision") == "replan":
                     if calls:
                         raise ToolError("EXC_INVALID_TRANSITION")

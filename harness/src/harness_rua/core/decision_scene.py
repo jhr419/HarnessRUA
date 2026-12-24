@@ -91,19 +91,41 @@ def collision_scene(e, entities, target, dest):
             ref=dest, pose=goal.pose_world, size=goal.size_xyz, kind="region", source="semantic"
         )
     boxes = e.adapter.collision_bounds(obj.gt_entity_id)
-    # Only an actual box face beneath the requested center can certify support.
+    return bind_support(item, d, boxes, bool(region or goal.anchor_ref))
+
+
+def upward_face(box):
+    """Re-index a collider without changing its occupied volume."""
+    from scipy.spatial.transform import Rotation
+
+    k = int(np.argmax(abs(box.axes[2])))
+    indices = [(k + 1) % 3, (k + 2) % 3, k]
+    axes = box.axes[:, indices]
+    if axes[2, 2] < 0:
+        axes[:, 1:] *= -1
+    pose = box.pose.model_copy(update={"quat_xyzw": tuple(Rotation.from_matrix(axes).as_quat())})
+    return box.model_copy(update=dict(size=tuple(box.size[i] for i in indices), pose=pose))
+
+
+def bind_support(item, d, boxes, can_bind):
+    boxes = tuple(upward_face(b) if b.kind == "surface" else b for b in boxes)
+    # Only an actual oriented box face can certify support.
+    narrow = max(d.size[:2]) >= 2.4 * min(d.size[:2])
     planes = []
     for b in boxes:
         if b.kind != "surface" or b.axes[2, 2] < 0.7:
             continue
         local = b.axes.T @ (d.xyz - b.xyz)
-        if np.all(np.abs(local[:2]) <= np.array(b.size[:2]) / 2) and abs(
+        edge_tol = 0.003 if narrow else 0.0
+        if np.all(np.abs(local[:2]) <= np.array(b.size[:2]) / 2 + edge_tol) and abs(
             local[2] - b.size[2] / 2
         ) <= max(0.02, d.size[2] / 2 + 0.01):
             planes.append((abs(local[2] - b.size[2] / 2), b))
-    if planes and (region or goal.anchor_ref):
+    if planes and can_bind:
         surface = min(planes, key=lambda x: x[0])[1]
         d = d.model_copy(
-            update=dict(support=surface.ref, opening=tuple(surface.axes[:, 2]), unknown=())
+            update=dict(
+                support=surface.ref, opening=d.opening or tuple(surface.axes[:, 2]), unknown=()
+            )
         )
     return (item, d, *boxes), () if d.support and not d.unknown else ("support not established",)

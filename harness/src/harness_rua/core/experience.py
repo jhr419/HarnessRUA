@@ -144,7 +144,7 @@ class Experience:
             )
         return scored
 
-    def complete(self, engine, messages, purpose):
+    def complete(self, engine, messages, purpose, *, refresh=None):
         from harness_rua.core.planning import decision
 
         scores = self.rank(engine, messages)
@@ -212,7 +212,13 @@ class Experience:
                 reads_remaining=2 - n,
                 scene_version=engine.world.scene_version,
             )
-            payload = render("reasoning_skills") + "\n" + json.dumps(context, ensure_ascii=False)
+            if refresh:
+                messages = refresh(n)
+            payload = (
+                render("reasoning_skills" if n < 2 else "final_decision")
+                + "\n"
+                + json.dumps(context, ensure_ascii=False)
+            )
             last = {
                 **messages[-1],
                 "content": [*messages[-1]["content"], dict(type="text", text=payload)],

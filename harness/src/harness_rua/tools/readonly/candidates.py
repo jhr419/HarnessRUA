@@ -10,7 +10,7 @@ from scipy.spatial.transform import Rotation
 from harness_rua.core.types import Pose3D
 
 from ..task_skills import perp, unit
-from .geometry import grasp_zones, long_axis, support
+from .geometry import cradle, grasp_zones, long_axis, support
 from .snapshot import Frozen, digest
 
 
@@ -122,14 +122,14 @@ def shifted(p, delta):
     return Pose3D(xyz=np.add(p.xyz, delta), quat_xyzw=p.quat_xyzw)
 
 
-def _push(scene, b, d, side, p):
+def _push(scene, b, d, side, p, bend=0.34):
     start = b.xyz.copy()
     delta = d.xyz[:2] - start[:2]
     u = unit(delta)
     path = [start]
     if side != "direct":
         # Opposite first-stroke deflection puts the hand on the requested side.
-        shift = perp(u) * np.linalg.norm(delta) * 0.34 * (1 if side == "right" else -1)
+        shift = perp(u) * np.linalg.norm(delta) * bend * (1 if side == "right" else -1)
         path.append(start + np.r_[delta / 2 + shift, 0])
     path.append(start + np.r_[delta, 0])
     nodes = [Node(stage="start", tcp=scene.arm.tcp, width=scene.arm.width_m, obj=b.pose)]
@@ -185,13 +185,13 @@ def _grips(scene, b, p):
         yield tcp, width, rel
 
 
-def _placement(scene, b, d, grip, end_axes, roll, p):
+def _placement(scene, b, d, grip, end_axes, roll, p, release_gap=0.0):
     tcp, width, rel = grip
     support_body = support(scene, d)
     n = support_body.axes[:, 2]
     surface = support_body.xyz + n * support_body.size[2] / 2
     origin = d.xyz + n * ((surface - d.xyz) @ n)
-    center = origin + n * (abs(n @ end_axes) @ b.size / 2)
+    center = origin + n * (abs(n @ end_axes) @ b.size / 2 + release_gap)
     obj_end = pose(center, end_axes)
     goal = Pose3D.from_matrix(obj_end.to_matrix() @ np.linalg.inv(rel.to_matrix()))
     nodes = [Node(stage="start", tcp=scene.arm.tcp, width=scene.arm.width_m, obj=b.pose)]
@@ -229,11 +229,12 @@ def _placement(scene, b, d, grip, end_axes, roll, p):
         mode="measured" if scene.arm.held else "predicted",
         nodes=nodes,
         attachment=rel,
+        unknown=("short settling gap",) if release_gap else (),
         roll_deg=roll,
     )
 
 
-def generate(scene, step, c, p):
+def generate(scene, step, c, p, *, expanded=False):
     b, d = scene.body(step.target), scene.body(step.dest)
     if not b or not d or b.ref == d.ref:
         raise ValueError("missing or ambiguous target or destination")
@@ -244,6 +245,18 @@ def generate(scene, step, c, p):
             raise ValueError("push requires empty jaws and no wrist roll")
         for side in [c.side] if c.side else ["direct", "left", "right"]:
             yield _push(scene, b, d, side, p)
+        if expanded and len(scene.bodies) > 2:
+            for bend in (0.16, 0.52):
+                for side in [c.side] if c.side else ["left", "right"]:
+                    if side != "direct":
+                        yield _push(
+                            scene,
+                            b,
+                            d,
+                            side,
+                            p.model_copy(update={"lift_m": p.lift_m + 0.04}),
+                            bend,
+                        )
         return
     if c.side:
         raise ValueError("contact side applies only to push")
@@ -270,6 +283,15 @@ def generate(scene, step, c, p):
         raise ValueError("no grasp within jaw span")
     # Interleave grip, end and roll alternatives under small result budgets.
     variants = list(product(rolls, ([1, -1] if slot else [1])))
+    if expanded and cradle(d, floor):
+        # Compare both ends and rolls around the long axis. A small release
+        # clearance is provisional and cannot certify final support.
+        for roll, sign in variants:
+            dst = axis * sign
+            align, _ = Rotation.align_vectors([dst], [b.axes[:, long]])
+            end = Rotation.from_rotvec(dst * np.deg2rad(roll)) * align
+            gap = min(0.024, min(b.size) * 0.5)
+            yield _placement(scene, b, d, grips[0], end.as_matrix() @ b.axes, roll, p, gap)
     for shift in range(len(grips)):
         for i, (roll, sign) in enumerate(variants):
             grip = grips[(shift + i // 2) % len(grips)]
@@ -284,3 +306,17 @@ def generate(scene, step, c, p):
                 align = Rotation.from_rotvec(unit(cross) * np.arccos(np.clip(v @ dst, -1, 1)))
             rot = Rotation.from_rotvec(dst * np.deg2rad(roll)) * align
             yield _placement(scene, b, d, grip, rot.as_matrix() @ b.axes, roll, p)
+    if not scene.arm.held and len(scene.bodies) > 2:
+        # Reverse the wrist, keeping the closing axis and recomputing attachment.
+        for tcp, width, _ in grips:
+            reverse = pose(tcp.xyz, tcp.to_matrix()[:3, :3] @ np.diag([-1, -1, 1]))
+            rel = Pose3D.from_matrix(
+                np.linalg.inv(reverse.to_matrix()) @ b.pose.to_matrix(), "ee_tcp"
+            )
+            raised = p.model_copy(update={"lift_m": p.lift_m + 0.04})
+            for roll, sign in variants:
+                alignment, _ = Rotation.align_vectors([axis * sign], [b.axes[:, long]])
+                end = Rotation.from_rotvec(axis * sign * np.deg2rad(roll)) * alignment
+                yield _placement(
+                    scene, b, d, (reverse, width, rel), end.as_matrix() @ b.axes, roll, raised
+                )
