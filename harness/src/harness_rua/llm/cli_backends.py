@@ -10,7 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +34,42 @@ EXECUTION_MODE = render("execution")
 
 class CLIInfrastructureError(RuntimeError):
     infra_crash = True
+
+
+_reaper_lock = threading.Lock()
+_reaper_users = 0
+_restore_reaper = False
+
+
+@contextmanager
+def _cli_subreaper():
+    """Adopt CLI descendants only during active calls. prctl affects the whole process."""
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    import ctypes
+
+    global _reaper_users, _restore_reaper
+    set_reaper, get_reaper = 36, 37
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    with _reaper_lock:
+        if not _reaper_users:
+            previous = ctypes.c_int()
+            if prctl(get_reaper, ctypes.byref(previous), 0, 0, 0) != 0:
+                raise CLIInfrastructureError("Cannot read child subreaper setting")
+            _restore_reaper = not previous.value
+            if _restore_reaper and prctl(set_reaper, 1, 0, 0, 0) != 0:
+                raise CLIInfrastructureError(
+                    "Cannot enable child subreaper for CLI process cleanup"
+                )
+        _reaper_users += 1
+    try:
+        yield
+    finally:
+        with _reaper_lock:
+            _reaper_users -= 1
+            if not _reaper_users and _restore_reaper and prctl(set_reaper, 0, 0, 0, 0) != 0:
+                raise CLIInfrastructureError("Cannot restore child subreaper setting")
 
 
 def find_binary(backend, override=None):
@@ -450,15 +488,9 @@ class CLIClient:
             print(redact(err[stderr_cursor:].decode("utf8", "replace")), file=sys.stderr)
         return out.decode("utf8", "replace"), err.decode("utf8", "replace")
 
+    @_cli_subreaper()
     def _run(self, command, payload, scratch, env):
         deadline = time.monotonic() + self._budget()
-        if sys.platform.startswith("linux"):
-            import ctypes
-
-            if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
-                raise CLIInfrastructureError(
-                    "Cannot enable child subreaper for CLI process cleanup"
-                )
         proc = subprocess.Popen(
             _sandbox(command, scratch),
             cwd=scratch,
@@ -481,6 +513,9 @@ class CLIClient:
                         err.decode("utf8", "replace"),
                         self.backend == "codex-cli",
                     )
+                    if isinstance(exc, CLIInfrastructureError) and classify(str(exc)) == "timeout":
+                        exc.diagnostics["timed_out"] = True
+                        exc.failure_kind = "timeout"
                 raise
             finally:
                 self._pending_stream = None
@@ -488,18 +523,8 @@ class CLIClient:
             # A later action or output file cannot clear a transport failure.
             failed = self.backend == "codex-cli" and (trace["stdout"] or trace["stderr_error"])
             if proc.returncode or failed:
-                kind = failure_kind(trace)
-                # Only Claude's known compatibility errors use its existing fallback.
-                if (
-                    self.backend == "claude-cli"
-                    and re.search(r"(stream.json|image|content.block)", trace["stderr"], re.I)
-                    and kind == "cli_exit"
-                ):
-                    error = ValueError(trace["stderr"])
-                else:
-                    error = CLIInfrastructureError(
-                        f"{self.backend} {kind} (exit {proc.returncode})"
-                    )
+                kind = failure_kind(dict(trace, exit_code=proc.returncode))
+                error = CLIInfrastructureError(f"{self.backend} {kind} (exit {proc.returncode})")
                 error.diagnostics = dict(trace, response_discarded=True)
                 error.failure_kind = kind
                 error.exit_code = proc.returncode
@@ -693,6 +718,7 @@ class CLIClient:
             if path.exists() and path.read_text().strip():
                 text = path.read_text()
             else:
+                text = None
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
@@ -701,6 +727,10 @@ class CLIClient:
                         text = item.get("text", text)
                     if row.get("type") == "assistant":
                         text = row.get("text", text)
+            if not isinstance(text, str) or not text.strip():
+                error = CLIInfrastructureError("Codex completed without assistant output")
+                error.failure_kind = "cli_abnormal_output"
+                raise error
         else:
             path = scratch / "output.txt"
             if self.backend == "custom-cli" and path.exists() and path.read_text().strip():
@@ -754,10 +784,16 @@ class CLIClient:
                     "backend": self.backend,
                     "model": self.model or "default",
                     "exit_code": None,
+                    "stdout": [] if self.backend == "codex-cli" else "",
+                    "stderr": "",
+                    "stderr_signals": [],
+                    "failure_kind": "ok",
+                    "response_discarded": False,
                     **prompt_record(prompt),
                     "prompt_format": "stateless-robot-cli-v1",
                 }
                 tokens = (0, 0)
+                parsing_model = False
                 try:
                     command, payload = (
                         self._custom(scratch, images, prompt, env)
@@ -768,14 +804,23 @@ class CLIClient:
                     self._request_deadline = request_deadline
                     try:
                         stdout, stderr, code = self._run(command, payload, scratch, env)
-                    except ValueError as exc:
+                    except CLIInfrastructureError as exc:
                         if (
                             self.backend == "claude-cli"
                             and images
                             and not self._read_fallback
-                            and re.search(r"(stream.json|image|content.block)", str(exc), re.I)
+                            and getattr(exc, "failure_kind", None) == "cli_exit"
+                            and re.search(
+                                r"(stream.json|image|content.block)",
+                                exc.diagnostics["stderr"],
+                                re.I,
+                            )
                         ):
-                            raw["compatibility_fallback"] = redact(str(exc))
+                            raw["compatibility_fallback"] = dict(
+                                exc.diagnostics,
+                                exit_code=exc.exit_code,
+                                failure_kind=exc.failure_kind,
+                            )
                             self._read_fallback = True
                             command, payload = self._command(scratch, images, prompt, env)
                             stdout, stderr, code = self._run(command, payload, scratch, env)
@@ -794,12 +839,20 @@ class CLIClient:
                         raw["raw_text"] = redact(stdout)
                     text, tokens = self._parse_output(stdout, scratch)
                     raw.update(raw_text=redact(text))
+                    parsing_model = True
                     parsed = parse_json_response(text)
                     raw.update(parsed=parsed)
-                except Exception as exc:
+                except Exception as original:
+                    exc = original
+                    if (
+                        not parsing_model
+                        and isinstance(exc, (ValueError, OSError))
+                        and not isinstance(exc, EpisodeBudgetExceeded)
+                    ):
+                        exc = CLIInfrastructureError(redact(str(exc)))
+                        exc.diagnostics = getattr(original, "diagnostics", {})
                     raw.update(getattr(exc, "diagnostics", {}))
-                    if isinstance(exc, CLIInfrastructureError):
-                        raw["response_discarded"] = True
+                    raw["response_discarded"] = True
                     if isinstance(exc, EpisodeBudgetExceeded):
                         kind = "episode_budget"
                     elif isinstance(exc, ValueError) and raw.get("exit_code") == 0:
@@ -834,6 +887,8 @@ class CLIClient:
                         and attempt == 0
                     ):
                         continue
+                    if exc is not original:
+                        raise exc
                     raise
                 if self.logger:
                     self.logger.append(

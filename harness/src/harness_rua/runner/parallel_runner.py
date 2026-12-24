@@ -3,6 +3,7 @@ import multiprocessing as mp
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
@@ -12,6 +13,7 @@ import numpy as np
 
 from harness_rua.core.event_log import EpisodeEndEvent, EpisodeStartEvent, EventLogger
 from harness_rua.runner.episode_runner import run_single_episode, trajectory_path
+from harness_rua.runner.preflight import require_preflight, worker_limit
 from harness_rua.settings import setting
 
 
@@ -116,6 +118,42 @@ def terminate_tree(pid):
                 pass
 
 
+def fd_snapshot():
+    linux = Path("/proc/self/fd").is_dir()
+    directory = Path("/proc/self/fd" if linux else "/dev/fd")
+    try:
+        entries = list(directory.iterdir())
+    except OSError as exc:
+        return {"total": None, "obj": None, "error": str(exc)}
+    count = objects = 0
+    for entry in entries:
+        try:
+            os.fstat(int(entry.name))  # skip the now-closed descriptor from listdir
+            count += 1
+            if linux:
+                objects += os.readlink(entry).lower().endswith(".obj")
+            elif sys.platform == "darwin":
+                import fcntl
+
+                path = fcntl.fcntl(int(entry.name), fcntl.F_GETPATH, bytes(1024))
+                objects += path.rstrip(b"\0").lower().endswith(b".obj")
+        except (OSError, ValueError):
+            continue
+    return {"total": count, "obj": objects}
+
+
+def _in_worker(fn, job):
+    runtime = dict(rank=job["worker_rank"], pid=os.getpid(), fd_before=fd_snapshot())
+    result = fn(job)
+    runtime["fd_after"] = fd_snapshot()
+    result["worker_runtime"] = runtime
+    return result
+
+
+def _new_pool():
+    return ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+
+
 class ParallelRolloutRunner:
     def __init__(
         self,
@@ -126,6 +164,8 @@ class ParallelRolloutRunner:
         episode_fn=run_single_episode,
         retry_crashes=False,
         progress=None,
+        max_episodes_per_worker=None,
+        expected_package_root=None,
     ):
         if num_workers < 1:
             raise ValueError("num_workers must be positive")
@@ -134,6 +174,8 @@ class ParallelRolloutRunner:
         self.output_dir = Path(output_dir).resolve()
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.num_workers, self.num_gpus, self.resume = num_workers, num_gpus, resume
+        self.max_episodes_per_worker = worker_limit(max_episodes_per_worker)
+        self.expected_package_root = expected_package_root
         self.progress = progress
         self.episode_fn = episode_fn
         self.retry_crashes = retry_crashes
@@ -141,7 +183,7 @@ class ParallelRolloutRunner:
     @staticmethod
     def _kill_pool(pool):
         # Python 3.10-3.13 lack terminate_workers(). Each pool owns exactly one process.
-        processes = list(getattr(pool, "_processes", {}).values())
+        processes = list((getattr(pool, "_processes", None) or {}).values())
         for process in processes:
             if process.is_alive():
                 terminate_tree(process.pid)
@@ -198,6 +240,9 @@ class ParallelRolloutRunner:
                 signal.signal(sig, handler)
 
     def _run(self, jobs):
+        preflight = require_preflight(
+            self.output_dir, self.expected_package_root, self.max_episodes_per_worker
+        )
         pending, results = [], []
         ids = set()
         skipped = 0
@@ -228,7 +273,15 @@ class ParallelRolloutRunner:
             else:
                 pending.append(job)
         executed = len(pending)
-        if self.num_workers == 1 and not self.progress:
+        worker_recycles = 0
+        # Keep serial stubs and unpicklable local test closures in process.
+        needs_pool = (
+            self.max_episodes_per_worker > 0
+            and len(pending) > 1
+            and any(job.get("env") == "libero" for job in pending)
+            and "<locals>" not in getattr(self.episode_fn, "__qualname__", "")
+        )
+        if self.num_workers == 1 and not self.progress and not needs_pool:
             for job in pending:
                 job["worker_rank"] = 0
                 try:
@@ -239,13 +292,14 @@ class ParallelRolloutRunner:
             # One spawn executor per active slot avoids BrokenProcessPool cascading to healthy jobs.
             # At most N jobs are in flight. Kill/restart only the hung/crashed slot.
             slots = {}
+            completed_in_pool = [0] * self.num_workers
             queue = iter(pending)
             try:
                 for rank in range(min(self.num_workers, len(pending))):
                     job = next(queue)
                     job["worker_rank"] = rank
-                    pool = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
-                    future = pool.submit(self.episode_fn, job)
+                    pool = _new_pool()
+                    future = pool.submit(_in_worker, self.episode_fn, job)
                     slots[future] = (pool, job, time.monotonic(), rank)
                 while slots:
                     if self.progress:
@@ -272,6 +326,7 @@ class ParallelRolloutRunner:
                             except Exception as exc:
                                 self._kill_pool(pool)
                                 results.append(self._crash(job, str(exc), now - start))
+                        completed_in_pool[rank] += 1
                         if self.progress:
                             self.progress.finished(job, results[-1])
                         del slots[future]
@@ -280,12 +335,22 @@ class ParallelRolloutRunner:
                             if healthy:
                                 pool.shutdown(wait=True)
                             continue
+                        if (
+                            healthy
+                            and self.max_episodes_per_worker
+                            and completed_in_pool[rank] >= self.max_episodes_per_worker
+                        ):
+                            try:
+                                pool.shutdown(wait=True)
+                            except Exception:
+                                self._kill_pool(pool)
+                            worker_recycles += 1
+                            healthy = False
                         if not healthy:
-                            pool = ProcessPoolExecutor(
-                                max_workers=1, mp_context=mp.get_context("spawn")
-                            )
+                            pool = _new_pool()
+                            completed_in_pool[rank] = 0
                         following["worker_rank"] = rank
-                        nxt = pool.submit(self.episode_fn, following)
+                        nxt = pool.submit(_in_worker, self.episode_fn, following)
                         slots[nxt] = (pool, following, time.monotonic(), rank)
             finally:
                 for pool, _, _, _ in slots.values():
@@ -307,7 +372,13 @@ class ParallelRolloutRunner:
         levels = {r.get("reasoning_effort") for r in results}
         if len(levels) == 1:
             summary["reasoning_effort"] = levels.pop()
-        summary.update(executed_jobs=executed, skipped_jobs=skipped, results=results)
+        summary.update(
+            preflight=preflight,
+            worker_recycles=worker_recycles,
+            executed_jobs=executed,
+            skipped_jobs=skipped,
+            results=results,
+        )
         (self.output_dir / "summary.json").write_text(
             json.dumps(summary, indent=2), encoding="utf-8"
         )
@@ -326,7 +397,7 @@ class ParallelRolloutRunner:
                 report.append(f"| {key} | {value} |")
             elif key in ("reasoning_effort", "perception_mode"):
                 report.append(f"| {key} | {value or 'default'} |")
-            elif key not in {"results", "per_task"}:
+            elif key not in {"results", "per_task", "preflight"}:
                 report.append(f"| {key} | {value:.4f} |")
         report += [
             "",

@@ -210,6 +210,12 @@ FIELDS = set(
 
 
 def prepare(spec):
+    from .preflight import worker_limit
+
+    if "max_episodes_per_worker" in spec:
+        if spec["max_episodes_per_worker"] is None:
+            raise ValueError("max_episodes_per_worker must be nonnegative")
+        worker_limit(spec["max_episodes_per_worker"])
     for k in ("num_workers", "num_gpus"):
         if spec.get(k) is not None and (
             type(spec[k]) is not int or spec[k] < int(k == "num_workers")
@@ -354,6 +360,11 @@ def run_batch(args, output, spec):
         spec.get("resume", False),
         retry_crashes=spec.get("retry_crashes", False),
         progress=progress,
+        max_episodes_per_worker=spec.get(
+            "max_episodes_per_worker", getattr(args, "max_episodes_per_worker", None)
+        ),
+        expected_package_root=getattr(args, "expect_package_root", None)
+        or spec.get("expect_package_root"),
     )
 
     def stop(sig, frame):

@@ -7,6 +7,7 @@ from harness_rua.core.catalog import REGISTERED, Decision, Result, catalog
 from harness_rua.core.event_log import DecisionEvent, ToolCallEvent, ToolEvent
 from harness_rua.core.types import CancelToken
 from harness_rua.core.working_set import ContextBuilder, Reading, Store, clip, compact, encode
+from harness_rua.llm.cli_backends import CLIInfrastructureError
 from harness_rua.llm.client import is_infrastructure_error
 from harness_rua.runner.budget import EpisodeBudgetExceeded
 
@@ -359,6 +360,8 @@ class HarnessEngine:
                     reason = "timeout" if time.monotonic() >= self.deadline else "cancelled"
                     break
                 d, physical = self.validate(raw)
+            except CLIInfrastructureError:
+                raise
             except EpisodeBudgetExceeded:
                 reason = "timeout"
                 break

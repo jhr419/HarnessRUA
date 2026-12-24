@@ -207,9 +207,11 @@ class EventLogger:
         self._next_event_index += 1
 
     def close(self):
-        self._file.close()
-        if self._bundle_file:
-            self._bundle_file.close()
+        try:
+            self._file.close()
+        finally:
+            if self._bundle_file:
+                self._bundle_file.close()
 
     @staticmethod
     def read(path):

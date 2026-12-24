@@ -61,8 +61,10 @@ class EpisodeBundle:
         summary = dict(summary, perception_mode=self.manifest["perception_mode"])
         if (self.root / "events.jsonl").exists():
             self.manifest.update(
-                decision_metrics=summary.get("decision_metrics") or write_audit(self.root),
-                decisions="decisions.md",
+                decision_metrics=summary["decision_metrics"]
+                if "decision_metrics" in summary
+                else write_audit(self.root, events=events),
+                decisions=None if summary.get("audit_error") else "decisions.md",
             )
         self.manifest.update(
             status="complete",

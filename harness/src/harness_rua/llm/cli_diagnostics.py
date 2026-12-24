@@ -1,9 +1,23 @@
-"""Keep public CLI failure signals separate from model-generated content."""
+"""Classify public CLI failure signals without scanning generated action content."""
 
 import json
 import re
 
 from harness_rua.llm.redaction import redact
+
+_HTTP = r"\b(?:http(?:/[\d.]+)?\s+|status(?:_code)?[:=\s]+)"
+_RULES = {
+    "policy_rejection": r"invalid prompt.{0,150}(?:flagged|usage policy)|content_policy_violation|policy_violation",
+    "websocket_error": r"responses_websocket|failed to connect to.{0,80}websocket|websocket.{0,80}(?:error|failed|closed|disconnect)",
+    "model_list_refresh_timeout": r"(?:refresh|fetch|list).{0,60}models?.{0,80}(?:timed? ?out|timeout)|models?.{0,40}refresh.{0,80}(?:timed? ?out|timeout)",
+    "rate_limit": _HTTP + r"429\b|rate[ _-]?limit|too many requests",
+    "timeout": r"timed? ?out|deadline exceeded|timeout",
+    "authentication": _HTTP + r"401\b|unauthorized|not logged in|login required|authentication",
+    "network": _HTTP
+    + r"50[234]\b|connection|network|stream disconnected|dns error|bad gateway|service unavailable|gateway timeout",
+    "request_blocked": r"request blocked",
+}
+_PATTERNS = {name: re.compile(pattern, re.I) for name, pattern in _RULES.items()}
 
 
 def clean(text):
@@ -11,24 +25,13 @@ def clean(text):
 
 
 def classify(text):
-    for code, pattern in (
-        (
-            "policy_rejection",
-            r"invalid prompt.{0,150}(?:flagged|usage policy)|content_policy_violation|policy_violation",
-        ),
-        ("rate_limit", r"\b429\b|rate[ _-]?limit|too many requests"),
-        ("timeout", r"timed? ?out|deadline exceeded|timeout"),
-        ("authentication", r"unauthorized|not logged in|login required|authentication|\b401\b"),
-        ("network", r"connection|network|stream disconnected|\b50[234]\b|dns error"),
-        ("request_blocked", r"request blocked"),
-    ):
-        if re.search(pattern, text, re.I | re.S):
-            return code
-    return None
+    if re.search(r"CLI (?:deadline exceeded|subprocess timed out|request timed out)", text, re.I):
+        return "timeout"
+    return next((k for k, pattern in _PATTERNS.items() if pattern.search(text)), None)
 
 
 def diagnostics(stdout, stderr, codex):
-    # Never store raw provider events or interpret action text as transport errors.
+    # Keep only transport errors from JSONL. Public decision text is logged separately.
     events = []
     if codex:
         for line in stdout.splitlines():
@@ -46,6 +49,7 @@ def diagnostics(stdout, stderr, codex):
                 "error",
                 "turn.cancelled",
                 "turn.aborted",
+                "response.failed",
             ) and not row.get("error"):
                 continue
             error = row.get("error")
@@ -57,33 +61,44 @@ def diagnostics(stdout, stderr, codex):
             )
             events.append(
                 {
-                    "type": row["type"],
+                    "type": row.get("type", "error"),
                     "message": clean(str(message))[:1500],
                     "code": clean(str(detail.get("code", row.get("code", ""))))[:120],
                 }
             )
     err = clean(stderr)
+    signals = set()
+    has_error = False
+    for line in err.splitlines():
+        if re.search(r"\b(?:ERROR|FATAL|PANIC)\b|^error:", line):
+            has_error = True
+        if line.lstrip().startswith("WARNING:"):
+            continue
+        signal = classify(line)
+        if signal:
+            signals.add(signal)
+            has_error = True
     return {
         "stdout": events if codex else clean(stdout)[-8192:],
         "stderr": err[-8192:],
-        "stderr_error": any(
-            re.search(r"\b(?:ERROR|FATAL|PANIC)\b|^error:", line) or classify(line)
-            for line in err.splitlines()
-            if not line.lstrip().startswith("WARNING:")
-        ),
+        "stderr_signals": [k for k in _RULES if k in signals],
+        "stderr_error": has_error,
         "stderr_truncated": len(err) > 8192,
     }
 
 
 def failure_kind(data):
+    if data.get("timed_out"):
+        return "timeout"
     out = data["stdout"]
     if isinstance(out, list):
         for event in reversed(out):
-            code = classify(event.get("code", "") + " " + event["message"])
-            if code:
-                return code
-    else:
-        code = classify(out)
-        if code:
-            return code
-    return classify(data["stderr"]) or "cli_exit"
+            kind = classify(f"{event.get('code', '')} {event.get('message', '')}")
+            if kind:
+                return kind
+    signals = data.get("stderr_signals") or []
+    if signals:
+        return signals[0]
+    return classify(data["stderr"]) or (
+        "cli_abnormal_output" if data.get("exit_code") == 0 else "cli_exit"
+    )

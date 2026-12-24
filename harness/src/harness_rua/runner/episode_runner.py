@@ -2,14 +2,28 @@ import json
 import shutil
 import time
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 from harness_rua.core.event_log import EpisodeEndEvent, EpisodeStartEvent, EventLogger
 from harness_rua.llm.client import is_infrastructure_error
+from harness_rua.llm.redaction import redact
 from harness_rua.platform_setup import configure_mujoco_platform
+from harness_rua.runner import decision_audit
 from harness_rua.runner.budget import EpisodeBudgetExceeded
 from harness_rua.runner.evidence import Evidence, prune_video, worker_stderr
 from harness_rua.settings import setting
+
+
+@contextmanager
+def _cleanup(summary, stage, field=None):
+    try:
+        yield
+    except Exception as exc:
+        detail = redact(f"{type(exc).__name__}: {exc}")
+        summary.setdefault("cleanup_error", []).append(f"{stage}: {detail}")
+        if field:
+            summary[field] = detail
 
 
 def trajectory_path(job_cfg):
@@ -101,8 +115,6 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
 
     def journal(event, **values):
         if job_cfg.get("_journal"):
-            from harness_rua.llm.redaction import redact
-
             with open(job_cfg["_journal"], "a", encoding="utf8") as stream:
                 print(
                     json.dumps(
@@ -318,7 +330,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
                 traceback.print_exc()
                 summary["objective_error"] = str(exc)
         if physics_stream is not None:
-            physics_stream.close()
+            with _cleanup(summary, "physics_stream.close"):
+                physics_stream.close()
         if client is not None:
             summary["llm_calls"] = client.calls
         events = logger.events
@@ -346,51 +359,54 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             comparable and summary["harness_done"] and not summary["objective_success"]
         )
         if video is not None:
-            adapter.set_frame_observer(None)
+            with _cleanup(summary, "detach_observer"):
+                adapter.set_frame_observer(None)
             terminal = (
                 "SUCCESS" if summary["harness_done"] and not summary["infra_crash"] else "FAILED"
             )
             if summary["judge_disagreement"]:
                 terminal = "HARNESS_ONLY" if summary["harness_done"] else "BENCHMARK_ONLY"
-            try:
-                try:
-                    if evidence:
-                        evidence.refresh()
-                finally:
-                    video.close(terminal)
+            if evidence:
+                with _cleanup(summary, "evidence.refresh", "video_error"):
+                    evidence.refresh()
+            with _cleanup(summary, "video.close", "video_error"):
+                video.close(terminal)
                 if continuous_video:
                     summary["video"] = video.metadata
-            except Exception as exc:
-                traceback.print_exc()
-                summary["video_error"] = str(exc)
         if adapter is not None:
-            final_sim_time = (video.last_sim_time or 0.0) if video else 0.0
-            try:
+            with _cleanup(summary, "final_sim_time"):
+                final_sim_time = (video.last_sim_time or 0.0) if video else 0.0
+            with _cleanup(summary, "adapter.close", "close_error"):
                 adapter.close()
-            except Exception as exc:
-                summary["close_error"] = str(exc)
         if client is not None and hasattr(client, "client"):
-            try:
+            with _cleanup(summary, "client.close", "client_close_error"):
                 client.client.close()
-            except Exception as exc:
-                summary["client_close_error"] = str(exc)
-        from harness_rua.llm.redaction import redact
-        from harness_rua.runner.decision_audit import write_audit
 
         summary = redact(summary)
-        summary["decision_metrics"] = write_audit(bundle.root)
-        prune_video(bundle, media, policy, summary)
-        summary["wall_clock_s"] = time.monotonic() - start
-        logger.append(
-            EpisodeEndEvent(
-                harness_done=summary["harness_done"],
-                objective_success=summary["objective_success"],
-                metrics=summary,
-                infra_crash=summary["infra_crash"],
+        summary["decision_metrics"] = {}
+        with _cleanup(summary, "write_audit", "audit_error"):
+            # The policy history omits ActionEvent receipts. Preserve them in the audit.
+            summary["decision_metrics"] = decision_audit.write_audit(
+                bundle.root, events=logger.timeline
             )
-        )
-        logger.close()
-        bundle.finish(summary, logger.events)
+        with _cleanup(summary, "prune_video"):
+            prune_video(bundle, media, policy, summary)
+        summary["wall_clock_s"] = time.monotonic() - start
+        try:
+            with _cleanup(summary, "logger.append"):
+                logger.append(
+                    EpisodeEndEvent(
+                        harness_done=summary["harness_done"],
+                        objective_success=summary["objective_success"],
+                        metrics=summary,
+                        infra_crash=summary["infra_crash"],
+                    )
+                )
+        finally:
+            with _cleanup(summary, "logger.close"):
+                logger.close()
+        with _cleanup(summary, "bundle.finish"):
+            bundle.finish(summary, logger.events)
     return summary
 
 

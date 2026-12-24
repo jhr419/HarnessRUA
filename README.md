@@ -1,6 +1,6 @@
 # HarnessRUA
 
-> **exp/03-cli** · 独立仿真 Prompt 与 CLI 诊断实验。见[研究版本、改动及逐集实验数据](docs/research/README.md)。后续研究使用 [research/v0.5](https://github.com/jhr419/HarnessRUA/tree/research/v0.5)。
+> **exp/04-infra** · 版本校验、Worker 回收与 CLI 异常隔离。见[研究版本、改动及逐集实验数据](docs/research/README.md)。后续研究使用 [research/v0.5](https://github.com/jhr419/HarnessRUA/tree/research/v0.5)。
 > 本实验采用自主决策循环。以下历史安装文档中的九状态流程与旧参数仅供参考，参数以此快照 CLI 为准。
 
 > `main` 分支为纯 CLI 轻量内核，零前端或 Web 服务依赖。如需可视化运行台、多任务实时画面监控、帧级回放透视和一键失败诊断包导出，请执行 `git checkout workbench`。

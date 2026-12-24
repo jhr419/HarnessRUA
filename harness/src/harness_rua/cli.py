@@ -30,9 +30,19 @@ def clean_output():
 def main(argv=None):
     parser = argparse.ArgumentParser(description="RUA Harness parallel rollout")
     group = parser.add_mutually_exclusive_group()
-    for flag in ("--list-tasks-json", "--probe-backends-json", "--live-debug-ipc", "--check-llm"):
+    for flag in (
+        "--preflight-json",
+        "--list-tasks-json",
+        "--probe-backends-json",
+        "--live-debug-ipc",
+        "--check-llm",
+    ):
         group.add_argument(flag, action="store_true")
     group.add_argument("--jobs-file")
+    parser.add_argument("--expect-package-root")
+    parser.add_argument(
+        "--max-episodes-per-worker", type=int, default=setting("MAX_EPISODES_PER_WORKER", "5")
+    )
     parser.add_argument("--progress-file")
     parser.add_argument("--progress-jsonl", action="store_true")
     parser.add_argument(
@@ -113,6 +123,15 @@ def main(argv=None):
         help="Retention policy (default: all)",
     )
     args = parser.parse_args(argv)
+    if args.max_episodes_per_worker < 0:
+        parser.error("max_episodes_per_worker must be nonnegative")
+    if args.preflight_json:
+        from .runner.preflight import run_preflight
+
+        with clean_output() as output:
+            report = run_preflight(args.expect_package_root, args.max_episodes_per_worker)
+            print(json.dumps(report, indent=2), file=output, flush=True)
+        return 0 if report["ok"] else 1
     if args.list_tasks_json or args.probe_backends_json or args.jobs_file:
         from .runner.system_api import catalog, probe, run_batch
 
@@ -121,6 +140,8 @@ def main(argv=None):
                 spec = json.loads(Path(args.jobs_file).read_text())
                 # An explicit ablation must override even a previously exported job manifest.
                 flags = set(sys.argv[1:] if argv is None else argv)
+                if any(f.split("=")[0] == "--max-episodes-per-worker" for f in flags):
+                    spec["max_episodes_per_worker"] = args.max_episodes_per_worker
                 if flags.intersection({"--skills", "--no-skills"}) or not args.skills_enabled:
                     spec["skills_enabled"] = args.skills_enabled
                     for row in spec.get("jobs", []):
@@ -244,6 +265,8 @@ def main(argv=None):
         args.num_gpus,
         args.resume,
         retry_crashes=args.retry_crashes,
+        expected_package_root=args.expect_package_root,
+        max_episodes_per_worker=args.max_episodes_per_worker,
     ).run(jobs)
     print(json.dumps({k: v for k, v in summary.items() if k != "results"}, indent=2))
     return 0
