@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness_rua.core.event_log import LLMCallEvent
+from harness_rua.llm.cli_diagnostics import classify, diagnostics, failure_kind
 from harness_rua.llm.client import (
     SYSTEM_PROMPT,
     messages_for_log,
@@ -382,6 +383,7 @@ class CLIClient:
         # event writes remain serialized even if the child fills its stderr pipe.
         outgoing = memoryview(payload.encode())
         out, err = bytearray(), bytearray()
+        self._pending_stream = (out, err)
         stderr_cursor = 0
         cursor = 0
         seen = {}
@@ -468,21 +470,38 @@ class CLIClient:
             start_new_session=True,
         )
         try:
-            stdout, stderr = self._stream(proc, payload, deadline)
-
-            if proc.returncode:
-                detail = redact((stderr or stdout)[-4000:])
-                if re.search(
-                    r"unauthorized|not logged in|login|authentication|rate.limit|429|502|503|connection|quota|network|sandbox|operation not permitted|unknown option|unrecognized",
-                    detail,
-                    re.I,
-                ):
-                    error = CLIInfrastructureError(
-                        f"{self.backend} infrastructure failure: {detail}"
+            self._pending_stream = None
+            try:
+                stdout, stderr = self._stream(proc, payload, deadline)
+            except Exception as exc:
+                if self._pending_stream:
+                    out, err = self._pending_stream
+                    exc.diagnostics = diagnostics(
+                        out.decode("utf8", "replace"),
+                        err.decode("utf8", "replace"),
+                        self.backend == "codex-cli",
                     )
-                    error.exit_code = proc.returncode
-                    raise error
-                error = ValueError(f"{self.backend} exited {proc.returncode}: {detail}")
+                raise
+            finally:
+                self._pending_stream = None
+            trace = diagnostics(stdout, stderr, self.backend == "codex-cli")
+            # A later action or output file cannot clear a transport failure.
+            failed = self.backend == "codex-cli" and (trace["stdout"] or trace["stderr_error"])
+            if proc.returncode or failed:
+                kind = failure_kind(trace)
+                # Only Claude's known compatibility errors use its existing fallback.
+                if (
+                    self.backend == "claude-cli"
+                    and re.search(r"(stream.json|image|content.block)", trace["stderr"], re.I)
+                    and kind == "cli_exit"
+                ):
+                    error = ValueError(trace["stderr"])
+                else:
+                    error = CLIInfrastructureError(
+                        f"{self.backend} {kind} (exit {proc.returncode})"
+                    )
+                error.diagnostics = dict(trace, response_discarded=True)
+                error.failure_kind = kind
                 error.exit_code = proc.returncode
                 raise error
             return stdout, stderr, proc.returncode
@@ -675,6 +694,8 @@ class CLIClient:
                 text = path.read_text()
             else:
                 for row in rows:
+                    if not isinstance(row, dict):
+                        continue
                     item = row.get("item", {})
                     if item.get("type") in {"agent_message", "assistant_message"}:
                         text = item.get("text", text)
@@ -762,7 +783,9 @@ class CLIClient:
                             raise
                     finally:
                         self._request_deadline = None
-                    raw.update(exit_code=code, stderr=redact(stderr))
+                    raw.update(
+                        exit_code=code, **diagnostics(stdout, stderr, self.backend == "codex-cli")
+                    )
                     if self.backend == "codex-cli":
                         raw.update(summary_mode=self.summary_mode, **public_metadata(stdout))
                         if self.summary_mode == "none":
@@ -774,7 +797,19 @@ class CLIClient:
                     parsed = parse_json_response(text)
                     raw.update(parsed=parsed)
                 except Exception as exc:
+                    raw.update(getattr(exc, "diagnostics", {}))
+                    if isinstance(exc, CLIInfrastructureError):
+                        raw["response_discarded"] = True
+                    if isinstance(exc, EpisodeBudgetExceeded):
+                        kind = "episode_budget"
+                    elif isinstance(exc, ValueError) and raw.get("exit_code") == 0:
+                        kind = "model_json"
+                    else:
+                        kind = (
+                            getattr(exc, "failure_kind", None) or classify(str(exc)) or "cli_error"
+                        )
                     raw.update(
+                        failure_kind=kind,
                         exit_code=getattr(exc, "exit_code", raw.get("exit_code")),
                         error_type=type(exc).__name__,
                         message=redact(str(exc)),
