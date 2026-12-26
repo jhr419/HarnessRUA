@@ -723,7 +723,9 @@ class CLIClient:
                     shutil.copy2(path, dest)
                     images.append(dest)
                 (scratch / "output.txt").write_text("")
-                prompt = build_cli_prompt(messages, images)
+                prompt = build_cli_prompt(
+                    messages, images, include_tool_schemas=not purpose.startswith("decide_t")
+                )
                 if attempt:
                     prompt += render("retry")
                 raw = {

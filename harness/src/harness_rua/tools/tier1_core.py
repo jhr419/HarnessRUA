@@ -1,3 +1,4 @@
+import math
 import re
 from typing import Literal, Protocol
 
@@ -824,6 +825,39 @@ class CoreTools:
         self.dispatched_segments.append(
             dict(stage=stage, targets=[p.model_dump(mode="json") for p in poses])
         )
+
+    def exec_pose(self, arm_id, x, y, z, qx, qy, qz, qw):
+        q = (qx, qy, qz, qw)
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y, z, *q)):
+            raise ToolError("EXC_INVALID_ARGS")
+        norm = math.hypot(*q)
+        if norm <= 1e-6 or not math.isfinite(norm):
+            raise ToolError("EXC_INVALID_ARGS")
+        goal = Pose3D(xyz=(x, y, z), quat_xyzw=tuple(v / norm for v in q))
+        self._check_pose(goal)
+        result = self.command("follow_waypoints", arm_id, [goal])
+        if not result.success:
+            raise ToolError(result.status.value, result.message, execution=result)
+        arm = self.adapter.get_arm_state(arm_id)
+        return dict(
+            status=result.status.value,
+            tcp_pose_world=arm.tcp_pose_world.model_dump(mode="json"),
+            gripper_width_m=arm.gripper_width_m,
+        )
+
+    def exec_step(self, arm_id, axis, sign):
+        axes = ("x", "y", "z", "roll", "pitch", "yaw")
+        if axis not in axes or type(sign) is not int or sign not in (-1, 1):
+            raise ToolError("EXC_INVALID_ARGS")
+        p = self.adapter.get_arm_state(arm_id).tcp_pose_world
+        xyz, q = list(p.xyz), p.quat_xyzw
+        i = axes.index(axis)
+        if i < 3:
+            xyz[i] += sign * 0.02
+        else:
+            delta = Rotation.from_euler(axes[i - 3], 10 * sign, degrees=True)
+            q = (delta * Rotation.from_quat(q)).as_quat().tolist()
+        return self.exec_pose(arm_id, *xyz, *q)
 
     def exec_motion(self, arm_id: str, plan_id: str):
         self.world.verified_done = False

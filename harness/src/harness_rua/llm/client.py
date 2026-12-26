@@ -156,8 +156,11 @@ class OpenAICompatibleClient:
             parameters = dict(
                 model=self.model,
                 messages=messages,
-                tools=tool_schemas(),
-                tool_choice="none",
+                **(
+                    {}
+                    if purpose.startswith("decide_t")
+                    else dict(tools=tool_schemas(), tool_choice="none")
+                ),
                 temperature=0,
                 response_format={"type": "json_object"},
             )

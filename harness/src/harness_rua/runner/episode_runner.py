@@ -155,6 +155,7 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
     logger.append(EpisodeStartEvent(job_id=job_cfg["job_id"], config=safe_config))
     adapter, video, client = None, None, None
     summary = {
+        "tool_level": job_cfg.get("tool_level", 3),
         "job_id": job_cfg["job_id"],
         "perception_mode": mode,
         "episode_uid": bundle.manifest["episode_uid"],
@@ -284,6 +285,7 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             logger,
             client,
             detector,
+            tool_level=summary["tool_level"],
             max_turns=job_cfg.get("max_turns", 80),
             timeout_s=remaining,
             reasoning_skills_enabled=reasoning,

@@ -60,6 +60,7 @@ class HarnessEngine:
         dynamic_review=None,
         reasoning_skills_enabled=False,
         autonomous_tools_enabled=False,
+        tool_level: int = 3,
     ):
         if config_path is None:
             config_path = Path(__file__).parents[1] / "configs/tasks/pick_place_mvp.yaml"
@@ -83,7 +84,21 @@ class HarnessEngine:
         self.max_turns = max_turns
         self.turn = self.extra_rounds = 0
         self.initial_grasp_offset = initial_grasp_offset
+        if type(tool_level) is not int or not 0 <= tool_level <= 3:
+            raise ValueError("Invalid tool_level")
+        self.tool_level = tool_level
         self.state_id = "INIT"
+        if tool_level < 3:
+            if self.core.gt is None:
+                raise ValueError("DECIDE requires GT perception")
+            self.state_id = self.dispatcher.state_id = "DECIDE"
+            self.last_receipt = None
+            self.action_arity = (
+                dict(step=2, open=0, close=0),
+                dict(pose=7, open=0, close=0),
+                dict(pick=1, place=1),
+            )[tool_level] | {"stop": 0}
+            self.dispatcher.allowed_tools = tuple(self.action_arity)
         self.target_ref, self.dest_ref, self.plan_id = None, None, None
         self.step_index = 0
         self.recovery_triggers = 0
@@ -800,6 +815,140 @@ class HarnessEngine:
         )
         return "SAFE_STOP"
 
+    @property
+    def held_object_id(self):
+        return next((k for k, v in self.world.objects.items() if v.status == "held"), None)
+
+    def _transfer(self, action, key, scene):
+        from .world_state import TrackedObject3D
+
+        pick = action == "pick"
+        held = self.held_object_id
+        if not isinstance(key, str) or key not in scene or key == held or pick != (held is None):
+            raise ToolError("EXC_INVALID_ARGS", "Check scene ID and held_object_id")
+        core, arm = self.core, self.primary_arm_id
+        self.world.objects[key] = TrackedObject3D(
+            object_id=key, gt_entity_id=key, label=key, source_camera="agentview", **scene[key]
+        )
+        pid = core.plan_motion(arm, key, "grasp" if pick else "place")["plan_id"]
+        try:
+            core.gate.seal(pid)
+            if pick:
+                core.exec_gripper(arm, "open")
+            core.exec_motion(arm, pid)
+            core.gate.tool = {"name": action, "arguments": {"plan_id": pid}}
+            if pick:
+                core.capture_grasp_offset(key)
+            core.exec_gripper(arm, "close" if pick else "open")
+            core.lift(arm)
+            if pick:
+                core.verify_physical_state(arm, "agentview", "grasp", key)
+        finally:
+            self.world.cached_plans.pop(pid, None)
+            core.plan_meta.pop(pid, None)
+            core.gate.seals.pop(pid, None)
+            if pick and self.held_object_id is None:
+                self.world.grasp_offsets_tcp.pop(key, None)
+
+    def _decide(self):
+        from harness_rua.llm.client import image_part
+
+        core, arm = self.core, self.primary_arm_id
+        scene = core.gt.scene()
+
+        def measured():
+            state = self.adapter.get_arm_state(arm)
+            result = dict(
+                tcp_pose_world=state.tcp_pose_world.model_dump(mode="json"),
+                gripper_width_m=state.gripper_width_m,
+            )
+            if self.tool_level == 2:
+                result["held_object_id"] = self.held_object_id
+            return result
+
+        obs = dict(
+            instruction=self.world.instruction,
+            previous=self.last_receipt,
+            **measured(),
+            objects={
+                k: dict(xyz=v["pose_world"].xyz, size_xyz=v["size_xyz"]) for k, v in scene.items()
+            },
+        )
+        self.logger.append(StateEnterEvent(state_id="DECIDE", snapshot=obs))
+        if self.live:
+            self.live.gate("state")
+        rgb = self.adapter.get_camera_frame("agentview").rgb
+        if self.frame_callback:
+            self.frame_callback("DECIDE", rgb)
+        content = [
+            dict(type="text", text=json.dumps(obs)),
+            image_part(rgb),
+            image_part(self.adapter.get_camera_frame("robot0_eye_in_hand").rgb),
+        ]
+        purpose = f"decide_t{self.tool_level}"
+        start = getattr(self.adapter, "_step_count", 0)
+        action, args = "invalid", []
+        core.gate.refresh()
+        try:
+            req = self.llm.complete([dict(role="user", content=content)], purpose=purpose)
+            if self.token.is_cancelled:
+                raise EpisodeBudgetExceeded()
+            if not isinstance(req, dict) or not isinstance(req.get("action"), str):
+                raise ToolError("EXC_INVALID_ARGS")
+            action, args = req["action"], req.get("args")
+            if (
+                set(req) != {"action", "args"}
+                or not isinstance(args, list)
+                or self.action_arity.get(action) != len(args)
+            ):
+                raise ToolError("EXC_INVALID_ARGS")
+            if action == "stop":
+                self.reason = "stop"
+            else:
+                core.gate.tool = dict(name=action, arguments={"args": args})
+                self.dispatcher.total_calls += 1
+                if action in ("open", "close"):
+                    core.exec_gripper(arm, action)
+                elif action == "pose":
+                    core.exec_pose(arm, *args)
+                elif action == "step":
+                    core.exec_step(arm, *args)
+                else:
+                    self._transfer(action, args[0], scene)
+            outcome = dict(status="success")
+        except Exception as exc:
+            outcome = dict(
+                status="error", code=getattr(exc, "code", type(exc).__name__), message=str(exc)
+            )
+            if (
+                not isinstance(exc, ToolError)
+                or exc.infra_crash
+                or core.gate.uncertain
+                or self.token.is_cancelled
+                or exc.code
+                in ("EXC_EPISODE_TERMINATED", "EXC_AUTH_UNKNOWN", "EXC_AUTH_STOPPED", "CANCELLED")
+            ):
+                raise
+        finally:
+            core.gate.tool = {}
+            self.last_receipt = dict(
+                action=action,
+                args=args,
+                **outcome,
+                **measured(),
+                control_steps=getattr(self.adapter, "_step_count", 0) - start,
+            )
+            planning.decision(
+                self,
+                purpose,
+                action,
+                turn=self.turn,
+                receipt=self.last_receipt,
+                llm_calls=self.llm.calls,
+                reason=self.reason,
+            )
+        return self.reason == "stop"
+
     def run(self):
         for self.turn in range(1, self.max_turns + 1):
             if self.turn + self.extra_rounds > self.max_turns:
@@ -818,25 +967,30 @@ class HarnessEngine:
                 self.reason = str(EpisodeBudgetExceeded())
                 self.state_id = "SAFE_STOP"
                 break
-            spec = self.states[self.state_id]
-            self.dispatcher.state_id = self.state_id
-            self.dispatcher.allowed_tools = spec.allowed_tools
-            self.logger.append(
-                StateEnterEvent(
-                    state_id=self.state_id,
-                    is_checkpoint=spec.is_checkpoint,
-                    snapshot=self.world.model_dump(mode="json"),
+            if self.tool_level == 3:
+                spec = self.states[self.state_id]
+                self.dispatcher.state_id = self.state_id
+                self.dispatcher.allowed_tools = spec.allowed_tools
+                self.logger.append(
+                    StateEnterEvent(
+                        state_id=self.state_id,
+                        is_checkpoint=spec.is_checkpoint,
+                        snapshot=self.world.model_dump(mode="json"),
+                    )
                 )
-            )
-            if self.live:
-                self.live.gate("state")
-            if spec.is_checkpoint or self.frame_callback:
-                rgb = self.adapter.get_camera_frame(self.world.active_camera).rgb
-                if spec.is_checkpoint:
-                    self.context.checkpoint(rgb)
-                if self.frame_callback:
-                    self.frame_callback(self.state_id, rgb)
+                if self.live:
+                    self.live.gate("state")
+                if spec.is_checkpoint or self.frame_callback:
+                    rgb = self.adapter.get_camera_frame(self.world.active_camera).rgb
+                    if spec.is_checkpoint:
+                        self.context.checkpoint(rgb)
+                    if self.frame_callback:
+                        self.frame_callback(self.state_id, rgb)
             try:
+                if self.tool_level < 3:
+                    if self._decide():
+                        break
+                    continue
                 next_state = self._execute()
                 if next_state == "DONE":
                     if len(self.world.task_plan) > 1:
@@ -864,7 +1018,10 @@ class HarnessEngine:
                     break
                 next_state = (
                     self._recover(exc)
-                    if not self.infra_crash and not self.token.is_cancelled and self.world.task_plan
+                    if self.tool_level == 3
+                    and not self.infra_crash
+                    and not self.token.is_cancelled
+                    and self.world.task_plan
                     else "SAFE_STOP"
                 )
             self.state_id = next_state

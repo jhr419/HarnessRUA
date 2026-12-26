@@ -103,6 +103,7 @@ def main(argv=None):
     )
     parser.add_argument("--timeout-s", type=float, default=None)
     parser.add_argument("--llm-timeout-s", type=float, default=None)
+    parser.add_argument("--tool-level", type=int, choices=(0, 1, 2, 3), default=3)
     parser.add_argument("--max-turns", type=int, default=80)
     parser.add_argument("--horizon", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=0)
@@ -113,6 +114,8 @@ def main(argv=None):
         help="Retention policy (default: all)",
     )
     args = parser.parse_args(argv)
+    if args.tool_level != 3 and (args.jobs_file or args.progress_file or args.progress_jsonl):
+        parser.error("Experimental tool levels require direct rollout, not System API")
     if args.list_tasks_json or args.probe_backends_json or args.jobs_file:
         from .runner.system_api import catalog, probe, run_batch
 

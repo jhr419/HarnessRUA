@@ -29,6 +29,9 @@ def task_guidance(name):
 
 
 def system_for(purpose):
+    if purpose in ("decide_t0", "decide_t1", "decide_t2"):
+        common, *actions = render("decide_s3").split("<!-- level -->")
+        return common + actions[int(purpose[-1])].strip()
     parts = [render("system")]
     if purpose in {"init_plan", "recovery", "scene_review", "candidate_selection"}:
         parts.append(render(purpose))
