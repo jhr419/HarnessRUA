@@ -2,6 +2,7 @@ import json
 import shutil
 import time
 import traceback
+from contextlib import ExitStack
 from pathlib import Path
 
 from harness_rua.core.event_log import EpisodeEndEvent, EpisodeStartEvent, EventLogger
@@ -61,11 +62,11 @@ def _run_single_episode(job_cfg: dict, live=None) -> dict:
     from harness_rua.runner.bundle import EpisodeBundle
 
     bundle = EpisodeBundle(job_cfg["output_dir"], job_cfg)
-    with worker_stderr(bundle.root):
-        return _record(job_cfg, live, mode, start, spec, path, bundle)
+    with worker_stderr(bundle.root), ExitStack() as stack:
+        return _record(job_cfg, live, mode, start, spec, path, bundle, stack)
 
 
-def _record(job_cfg, live, mode, start, spec, path, bundle):
+def _record(job_cfg, live, mode, start, spec, path, bundle, stack):
     from harness_rua.core.visual_marks import VisualMarks
     from harness_rua.runner.video import MultiCameraVideoRecorder
 
@@ -146,6 +147,14 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             evidence.event(data, engine)
 
     logger = EventLogger(path, clock_fn=clock, bundle_root=bundle.root, on_event=on_event)
+
+    def close_log():
+        try:
+            logger.close()
+        except Exception:
+            traceback.print_exc()
+
+    stack.callback(close_log)
     safe_config = {
         k: v
         for k, v in job_cfg.items()
@@ -154,7 +163,12 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
     }
     logger.append(EpisodeStartEvent(job_id=job_cfg["job_id"], config=safe_config))
     adapter, video, client = None, None, None
+    s = job_cfg.get("scaffolding_level")
+    if s is None and job_cfg.get("tool_level", 3) < 3:
+        s = 3
     summary = {
+        "scaffolding_level": s,
+        "engine_mode": "legacy_fsm" if s is None else "decide",
         "tool_level": job_cfg.get("tool_level", 3),
         "job_id": job_cfg["job_id"],
         "perception_mode": mode,
@@ -286,7 +300,8 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             client,
             detector,
             tool_level=summary["tool_level"],
-            max_turns=job_cfg.get("max_turns", 80),
+            scaffolding_level=s,
+            max_turns=job_cfg.get("max_turns"),
             timeout_s=remaining,
             reasoning_skills_enabled=reasoning,
             autonomous_tools_enabled=autonomous,
@@ -323,7 +338,15 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
                 traceback.print_exc()
                 summary["objective_error"] = str(exc)
         if physics_stream is not None:
-            physics_stream.close()
+            try:
+                physics_stream.close()
+            except Exception as exc:
+                summary["physics_close_error"] = str(exc)
+        summary["control_steps"] = getattr(
+            adapter, "_step_count", getattr(adapter, "_frame_tick", 0)
+        )
+        if engine:
+            summary["turns"] = engine.turn
         if client is not None:
             summary["llm_calls"] = client.calls
         events = logger.events
@@ -348,7 +371,10 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
             comparable and summary["harness_done"] and not summary["objective_success"]
         )
         if video is not None:
-            adapter.set_frame_observer(None)
+            try:
+                adapter.set_frame_observer(None)
+            except Exception as exc:
+                summary["observer_error"] = str(exc)
             terminal = (
                 "SUCCESS" if summary["harness_done"] and not summary["infra_crash"] else "FAILED"
             )
@@ -380,17 +406,27 @@ def _record(job_cfg, live, mode, start, spec, path, bundle):
         from harness_rua.runner.decision_audit import write_audit
 
         summary = redact(summary)
-        summary["decision_metrics"] = write_audit(bundle.root)
-        prune_video(bundle, media, policy, summary)
+        try:
+            summary["decision_metrics"] = write_audit(bundle.root, logger.timeline)
+            prune_video(bundle, media, policy, summary)
+        except Exception as exc:
+            summary["cleanup_error"] = redact(str(exc))
+            summary.setdefault("decision_metrics", {"audit_error": True})
+            summary["infra_crash"] = True
         summary["wall_clock_s"] = time.monotonic() - start
-        logger.append(
-            EpisodeEndEvent(
-                harness_done=summary["harness_done"],
-                objective_success=summary["objective_success"],
-                metrics=summary,
-                infra_crash=summary["infra_crash"],
+        try:
+            logger.append(
+                EpisodeEndEvent(
+                    harness_done=summary["harness_done"],
+                    objective_success=summary["objective_success"],
+                    metrics=summary,
+                    infra_crash=summary["infra_crash"],
+                )
             )
-        )
-        logger.close()
-        bundle.finish(summary, logger.events)
+            bundle.finish(summary, logger.events)
+        except Exception as exc:
+            if not (summary.get("error") or summary.get("cleanup_error") or summary.get("reason")):
+                raise
+            summary["bundle_error"] = redact(str(exc))
+            summary["infra_crash"] = True
     return summary

@@ -57,10 +57,11 @@ def lift_contacts(events, path):
     return hits
 
 
-def write_audit(root):
+def write_audit(root, events=None):
     root = Path(root)
-    with (root / "events.jsonl").open() as stream:
-        events = [json.loads(line) for line in stream]
+    if events is None:
+        with (root / "events.jsonl").open() as stream:
+            events = [json.loads(line) for line in stream]
     hits = lift_contacts(events, root / "physics.jsonl")
     metrics = dict(
         receipts=dict(executed=0, blocked=0, stopped=0, unknown=0),
@@ -91,7 +92,10 @@ def write_audit(root):
             metrics["summaries_available"] += int(bool(summaries))
             lines.append(f"## {tag} · {e['purpose']}")
             lines.append(
-                " · ".join(f"[输入图 {i}]({ref})" for i, ref in enumerate(e["image_refs"]))
+                " · ".join(
+                    f"[输入图 {i}](llm_frames/{Path(ref).name})"
+                    for i, ref in enumerate(e["image_refs"])
+                )
             )
             block(
                 dict(

@@ -126,7 +126,13 @@ class ParallelRolloutRunner:
         episode_fn=run_single_episode,
         retry_crashes=False,
         progress=None,
+        max_episodes_per_worker=None,
     ):
+        if max_episodes_per_worker is None:
+            max_episodes_per_worker = int(setting("MAX_EPISODES_PER_WORKER", "5"))
+        if type(max_episodes_per_worker) is not int or max_episodes_per_worker < 0:
+            raise ValueError("max_episodes_per_worker must be nonnegative")
+        self.max_episodes_per_worker = max_episodes_per_worker
         if num_workers < 1:
             raise ValueError("num_workers must be positive")
         if retry_crashes and not resume:
@@ -141,7 +147,7 @@ class ParallelRolloutRunner:
     @staticmethod
     def _kill_pool(pool):
         # Python 3.10-3.13 lack terminate_workers(). Each pool owns exactly one process.
-        processes = list(getattr(pool, "_processes", {}).values())
+        processes = list((getattr(pool, "_processes", None) or {}).values())
         for process in processes:
             if process.is_alive():
                 terminate_tree(process.pid)
@@ -154,7 +160,15 @@ class ParallelRolloutRunner:
         pool.shutdown(wait=False, cancel_futures=True)
 
     def _crash(self, job, reason, elapsed):
+        t = job.get("tool_level", 3)
+        s = job.get("scaffolding_level")
+        if s is None and t < 3:
+            s = 3
         metrics = {
+            "tool_level": t,
+            "scaffolding_level": s,
+            "engine_mode": "legacy_fsm" if s is None else "decide",
+            "budget_exhausted": reason == "hard episode timeout",
             "job_id": job["job_id"],
             "perception_mode": job.get("perception_mode"),
             **{key: job.get(key, False) for key in SWITCHES},
@@ -216,6 +230,17 @@ class ParallelRolloutRunner:
                 raise ValueError(
                     "Cannot resume a different perception mode. Use separate output directories."
                 )
+            if (
+                previous
+                and previous.get("engine_mode")
+                and (job.get("scaffolding_level") is not None or job.get("tool_level", 3) < 3)
+            ):
+                expected_s = job.get("scaffolding_level")
+                if (previous.get("scaffolding_level"), previous.get("tool_level")) != (
+                    3 if expected_s is None else expected_s,
+                    job.get("tool_level", 3),
+                ):
+                    raise ValueError("Cannot resume a different matrix cell")
             for key in SWITCHES:
                 job.setdefault(key, setting(key.removesuffix("_enabled").upper(), "0") == "1")
                 if previous and previous.get(key, False) != job[key]:
@@ -228,7 +253,15 @@ class ParallelRolloutRunner:
             else:
                 pending.append(job)
         executed = len(pending)
-        if self.num_workers == 1 and not self.progress:
+        recycles = 0
+        limit = self.max_episodes_per_worker
+        isolate = (
+            limit
+            and self.episode_fn is run_single_episode
+            and len(pending) > 1
+            and any(j.get("env") == "libero" for j in pending)
+        )
+        if self.num_workers == 1 and not self.progress and not isolate:
             for job in pending:
                 job["worker_rank"] = 0
                 try:
@@ -239,6 +272,7 @@ class ParallelRolloutRunner:
             # One spawn executor per active slot avoids BrokenProcessPool cascading to healthy jobs.
             # At most N jobs are in flight. Kill/restart only the hung/crashed slot.
             slots = {}
+            completed = [0] * self.num_workers
             queue = iter(pending)
             try:
                 for rank in range(min(self.num_workers, len(pending))):
@@ -276,11 +310,18 @@ class ParallelRolloutRunner:
                             self.progress.finished(job, results[-1])
                         del slots[future]
                         following = next(queue, None)
-                        if following is None:
-                            if healthy:
+                        completed[rank] += 1
+                        if healthy and (following is None or (limit and completed[rank] >= limit)):
+                            try:
                                 pool.shutdown(wait=True)
+                            except Exception:
+                                self._kill_pool(pool)
+                            healthy = False
+                            recycles += int(following is not None)
+                        if following is None:
                             continue
                         if not healthy:
+                            completed[rank] = 0
                             pool = ProcessPoolExecutor(
                                 max_workers=1, mp_context=mp.get_context("spawn")
                             )
@@ -307,7 +348,9 @@ class ParallelRolloutRunner:
         levels = {r.get("reasoning_effort") for r in results}
         if len(levels) == 1:
             summary["reasoning_effort"] = levels.pop()
-        summary.update(executed_jobs=executed, skipped_jobs=skipped, results=results)
+        summary.update(
+            worker_recycles=recycles, executed_jobs=executed, skipped_jobs=skipped, results=results
+        )
         (self.output_dir / "summary.json").write_text(
             json.dumps(summary, indent=2), encoding="utf-8"
         )

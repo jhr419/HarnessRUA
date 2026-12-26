@@ -42,6 +42,10 @@ class WorkflowSpec(BaseModel):
     exceptions: list[ExceptionSpec] = Field(default_factory=list)
 
 
+def default_turns(tool_level, scaffolding_level):
+    return 80 if tool_level == 3 and scaffolding_level is None else (150, 60, 20, 10)[tool_level]
+
+
 class HarnessEngine:
     def __init__(
         self,
@@ -52,7 +56,7 @@ class HarnessEngine:
         llm,
         detector,
         config_path=None,
-        max_turns=80,
+        max_turns=None,
         timeout_s=60,
         initial_grasp_offset=(0.0, 0.0, 0.0),
         frame_callback=None,
@@ -61,6 +65,7 @@ class HarnessEngine:
         reasoning_skills_enabled=False,
         autonomous_tools_enabled=False,
         tool_level: int = 3,
+        scaffolding_level: int | None = None,
     ):
         if config_path is None:
             config_path = Path(__file__).parents[1] / "configs/tasks/pick_place_mvp.yaml"
@@ -81,14 +86,26 @@ class HarnessEngine:
         self.core = CoreTools(adapter, tm, world, detector, self.token)
         self.dispatcher = ToolDispatcher(self.core, logger)
         self.context = ContextRebuilder(logger, world, tm, adapter)
-        self.max_turns = max_turns
         self.turn = self.extra_rounds = 0
         self.initial_grasp_offset = initial_grasp_offset
         if type(tool_level) is not int or not 0 <= tool_level <= 3:
             raise ValueError("Invalid tool_level")
         self.tool_level = tool_level
         self.state_id = "INIT"
-        if tool_level < 3:
+        if scaffolding_level is not None and (
+            type(scaffolding_level) is not int or not 0 <= scaffolding_level <= 3
+        ):
+            raise ValueError("Invalid scaffolding_level")
+        self.use_decide = scaffolding_level is not None or tool_level < 3
+        self.scaffolding_level = (
+            3 if scaffolding_level is None and self.use_decide else scaffolding_level
+        )
+        self.max_turns = (
+            max_turns if max_turns is not None else default_turns(tool_level, scaffolding_level)
+        )
+        if self.use_decide:
+            self.decide_history = []
+            self.consecutive_errors = 0
             if self.core.gt is None:
                 raise ValueError("DECIDE requires GT perception")
             self.state_id = self.dispatcher.state_id = "DECIDE"
@@ -97,6 +114,7 @@ class HarnessEngine:
                 dict(step=2, open=0, close=0),
                 dict(pose=7, open=0, close=0),
                 dict(pick=1, place=1),
+                dict(pick_place=2),
             )[tool_level] | {"stop": 0}
             self.dispatcher.allowed_tools = tuple(self.action_arity)
         self.target_ref, self.dest_ref, self.plan_id = None, None, None
@@ -862,13 +880,14 @@ class HarnessEngine:
                 tcp_pose_world=state.tcp_pose_world.model_dump(mode="json"),
                 gripper_width_m=state.gripper_width_m,
             )
-            if self.tool_level == 2:
+            if self.tool_level in (2, 3):
                 result["held_object_id"] = self.held_object_id
             return result
 
         obs = dict(
             instruction=self.world.instruction,
             previous=self.last_receipt,
+            recent_history=self.decide_history,
             **measured(),
             objects={
                 k: dict(xyz=v["pose_world"].xyz, size_xyz=v["size_xyz"]) for k, v in scene.items()
@@ -883,21 +902,28 @@ class HarnessEngine:
         content = [
             dict(type="text", text=json.dumps(obs)),
             image_part(rgb),
-            image_part(self.adapter.get_camera_frame("robot0_eye_in_hand").rgb),
+            image_part(self.adapter.get_camera_frame(self.adapter.profile.camera_ids[1]).rgb),
         ]
-        purpose = f"decide_t{self.tool_level}"
+        purpose = f"decide_s{self.scaffolding_level}_t{self.tool_level}"
+        thought = ""
         start = getattr(self.adapter, "_step_count", 0)
         action, args = "invalid", []
         core.gate.refresh()
         try:
-            req = self.llm.complete([dict(role="user", content=content)], purpose=purpose)
+            try:
+                req = self.llm.complete([dict(role="user", content=content)], purpose=purpose)
+            except ValueError as exc:
+                raise ToolError("EXC_INVALID_JSON", "Expected one JSON object") from exc
             if self.token.is_cancelled:
                 raise EpisodeBudgetExceeded()
             if not isinstance(req, dict) or not isinstance(req.get("action"), str):
                 raise ToolError("EXC_INVALID_ARGS")
             action, args = req["action"], req.get("args")
+            if not isinstance(req.get("thought", ""), str):
+                raise ToolError("EXC_INVALID_ARGS")
+            thought = req.get("thought", "")[:400]
             if (
-                set(req) != {"action", "args"}
+                not {"action", "args"} <= set(req) <= {"action", "args", "thought"}
                 or not isinstance(args, list)
                 or self.action_arity.get(action) != len(args)
             ):
@@ -913,9 +939,22 @@ class HarnessEngine:
                     core.exec_pose(arm, *args)
                 elif action == "step":
                     core.exec_step(arm, *args)
+                elif action == "pick_place":
+                    src, dst = args
+                    if (
+                        self.held_object_id is not None
+                        or src == dst
+                        or not all(isinstance(k, str) and k.strip() and k in scene for k in args)
+                    ):
+                        raise ToolError("EXC_INVALID_ARGS")
+                    self._transfer("pick", src, scene)
+                    if self.held_object_id != src:
+                        raise ToolError("EXC_GRASP_UNCONFIRMED")
+                    self._transfer("place", dst, scene)
                 else:
                     self._transfer(action, args[0], scene)
             outcome = dict(status="success")
+            self.consecutive_errors = 0
         except Exception as exc:
             outcome = dict(
                 status="error", code=getattr(exc, "code", type(exc).__name__), message=str(exc)
@@ -929,6 +968,9 @@ class HarnessEngine:
                 in ("EXC_EPISODE_TERMINATED", "EXC_AUTH_UNKNOWN", "EXC_AUTH_STOPPED", "CANCELLED")
             ):
                 raise
+            self.consecutive_errors += 1
+            if self.consecutive_errors >= 6:
+                self.reason = "consecutive_errors"
         finally:
             core.gate.tool = {}
             self.last_receipt = dict(
@@ -938,16 +980,27 @@ class HarnessEngine:
                 **measured(),
                 control_steps=getattr(self.adapter, "_step_count", 0) - start,
             )
+            self.decide_history.append(
+                dict(
+                    turn=self.turn,
+                    action=action,
+                    args=args,
+                    status=outcome["status"],
+                    code=outcome.get("code"),
+                )
+            )
+            del self.decide_history[:-10]
             planning.decision(
                 self,
                 purpose,
                 action,
+                thought=thought,
                 turn=self.turn,
                 receipt=self.last_receipt,
                 llm_calls=self.llm.calls,
                 reason=self.reason,
             )
-        return self.reason == "stop"
+        return self.reason in ("stop", "consecutive_errors")
 
     def run(self):
         for self.turn in range(1, self.max_turns + 1):
@@ -967,7 +1020,7 @@ class HarnessEngine:
                 self.reason = str(EpisodeBudgetExceeded())
                 self.state_id = "SAFE_STOP"
                 break
-            if self.tool_level == 3:
+            if not self.use_decide:
                 spec = self.states[self.state_id]
                 self.dispatcher.state_id = self.state_id
                 self.dispatcher.allowed_tools = spec.allowed_tools
@@ -987,7 +1040,7 @@ class HarnessEngine:
                     if self.frame_callback:
                         self.frame_callback(self.state_id, rgb)
             try:
-                if self.tool_level < 3:
+                if self.use_decide:
                     if self._decide():
                         break
                     continue
@@ -1006,6 +1059,9 @@ class HarnessEngine:
                     self.state_id = "SAFE_STOP"
                     break
                 self.infra_crash |= is_infrastructure_error(exc)
+                if self.use_decide and self.infra_crash:
+                    self.state_id = "SAFE_STOP"
+                    raise
                 if not self.infra_crash and (
                     isinstance(exc, EpisodeBudgetExceeded) or self.token.is_cancelled
                 ):
@@ -1018,7 +1074,7 @@ class HarnessEngine:
                     break
                 next_state = (
                     self._recover(exc)
-                    if self.tool_level == 3
+                    if not self.use_decide
                     and not self.infra_crash
                     and not self.token.is_cancelled
                     and self.world.task_plan
@@ -1050,5 +1106,12 @@ class HarnessEngine:
             "recovery_successes": self.recovery_successes,
             "reason": self.reason,
             "infra_crash": self.infra_crash,
-            "budget_exhausted": self.reason == str(EpisodeBudgetExceeded()),
+            "budget_exhausted": self.reason == str(EpisodeBudgetExceeded())
+            or (
+                self.use_decide
+                and (
+                    self.reason == "Turn budget exceeded"
+                    or getattr(self.adapter, "episode_terminated", False)
+                )
+            ),
         }

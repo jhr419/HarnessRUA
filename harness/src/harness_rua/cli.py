@@ -104,7 +104,11 @@ def main(argv=None):
     parser.add_argument("--timeout-s", type=float, default=None)
     parser.add_argument("--llm-timeout-s", type=float, default=None)
     parser.add_argument("--tool-level", type=int, choices=(0, 1, 2, 3), default=3)
-    parser.add_argument("--max-turns", type=int, default=80)
+    parser.add_argument("--max-turns", type=int)
+    parser.add_argument("--scaffolding-level", type=int, choices=range(4))
+    parser.add_argument(
+        "--max-episodes-per-worker", type=int, default=setting("MAX_EPISODES_PER_WORKER", "5")
+    )
     parser.add_argument("--horizon", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--suite-module", help="Import extension module registering a LIBERO suite")
@@ -114,7 +118,15 @@ def main(argv=None):
         help="Retention policy (default: all)",
     )
     args = parser.parse_args(argv)
-    if args.tool_level != 3 and (args.jobs_file or args.progress_file or args.progress_jsonl):
+    if args.max_episodes_per_worker < 0:
+        parser.error("--max-episodes-per-worker must be nonnegative")
+    if args.max_turns is None:
+        from harness_rua.core.engine import default_turns
+
+        args.max_turns = default_turns(args.tool_level, args.scaffolding_level)
+    if (args.tool_level != 3 or args.scaffolding_level is not None) and (
+        args.jobs_file or args.progress_file or args.progress_jsonl
+    ):
         parser.error("Experimental tool levels require direct rollout, not System API")
     if args.list_tasks_json or args.probe_backends_json or args.jobs_file:
         from .runner.system_api import catalog, probe, run_batch
@@ -257,6 +269,7 @@ def main(argv=None):
         args.num_gpus,
         args.resume,
         retry_crashes=args.retry_crashes,
+        max_episodes_per_worker=args.max_episodes_per_worker,
     ).run(jobs)
     print(json.dumps({k: v for k, v in summary.items() if k != "results"}, indent=2))
     return 0

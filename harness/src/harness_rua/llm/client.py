@@ -24,14 +24,16 @@ def image_part(rgb):
     return {"type": "image_url", "image_url": {"url": "data:image/png;base64," + encoded}}
 
 
-def parse_json_response(content: str) -> dict:
+def parse_json_response(content: str, *, strict=False) -> dict:
     text = content.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
-    if fenced:
+    if fenced and not strict:
         text = fenced.group(1)
     try:
         data = json.loads(text)
     except ValueError:
+        if strict:
+            raise
         start = text.find("{")
         if start < 0:
             raise ValueError("No JSON object in model response") from None
@@ -158,7 +160,7 @@ class OpenAICompatibleClient:
                 messages=messages,
                 **(
                     {}
-                    if purpose.startswith("decide_t")
+                    if purpose.startswith("decide_")
                     else dict(tools=tool_schemas(), tool_choice="none")
                 ),
                 temperature=0,
@@ -243,7 +245,7 @@ class OpenAICompatibleClient:
                 }
             if not (message.content or "").strip():
                 raise ValueError("Model returned no visible JSON content after completion")
-            return parse_json_response(message.content)
+            return parse_json_response(message.content, strict=purpose.startswith("decide_"))
         raise RuntimeError("Unreachable completion fallback")
 
 
@@ -257,13 +259,17 @@ class ScriptedMockLLMClient:
         self.messages = []
 
     def complete(self, messages, purpose: str = "general"):
-        messages = request_messages(messages)
+        messages = request_messages(
+            messages, purpose if purpose.startswith("decide_") else "general"
+        )
         self.calls += 1
         if self.logger:
             self.logger.begin_request(self, purpose)
         self.messages.append(deepcopy(messages))
         if self.responses:
             result = self.responses.pop(0)
+        elif purpose.startswith("decide_"):
+            result = dict(action="stop", args=[])
         elif purpose == "recovery" or '"state_id": "LLM_RECOVERY"' in json.dumps(
             messages, ensure_ascii=False
         ).replace('\\"', '"'):
@@ -318,7 +324,19 @@ def create_llm_client(job_cfg, logger=None, start_monotonic=None):
     if spec.backend == "scripted":
         if job_cfg.get("env", "mujoco_stub") != "mujoco_stub":
             raise ValueError("Scripted policy is only valid for the synthetic MuJoCo scene")
-        return ScriptedMockLLMClient(logger=logger)
+        level = job_cfg.get("tool_level", 3)
+        responses = []
+        if level < 3 or job_cfg.get("scaffolding_level") is not None:
+            responses = (
+                [dict(action="step", args=["z", -1])],
+                [dict(action="pose", args=[0, -0.18, 0.23, 0, 0, 0, 1])],
+                [
+                    dict(action="pick", args=["target_cube"]),
+                    dict(action="place", args=["goal_zone"]),
+                ],
+                [dict(action="pick_place", args=["target_cube", "goal_zone"])],
+            )[level]
+        return ScriptedMockLLMClient(responses, logger=logger)
     timeout = job_cfg.get("llm_timeout_s") or (120.0 if spec.backend.endswith("-cli") else 75.0)
     deadline = (
         start_monotonic + job_cfg.get("timeout_s", 240 if spec.backend.endswith("-cli") else 60)

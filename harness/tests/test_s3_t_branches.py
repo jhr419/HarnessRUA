@@ -21,7 +21,7 @@ ARGS = dict(step=["x", 1], pose=list(POSE), open=[], close=[], pick=["item"], pl
 def make(tmp_path):
     log = EventLogger(tmp_path / "events.jsonl")
 
-    def create(level=3, requests=()):
+    def create(level=3, requests=(), s=None):
         adapter = RecordingAdapter()
         adapter.perception_mode = "gt"
         adapter.list_gt_entities = lambda: [
@@ -42,6 +42,7 @@ def make(tmp_path):
             log,
             client,
             None,
+            scaffolding_level=s,
             **({} if level is None else {"tool_level": level}),
         )
 
@@ -63,7 +64,8 @@ def test_default(make):
     [
         (0, ["pose", "pick", "place"]),
         (1, ["step", "pick", "place"]),
-        (2, ["step", "pose", "open", "close", "place"]),
+        (2, ["step", "pose", "open"]),
+        (2, ["close", "place"]),
     ],
 )
 def test_exclusive(make, level, requests):
@@ -185,3 +187,97 @@ def test_execution_error(make, code):
         assert result["reason"] == "stop" and code in str(e.llm.messages[-1])
     else:
         assert e.state_id == "SAFE_STOP" and result["reason"] == code and e.llm.calls == 1
+
+
+def test_matrix_prompts():
+    from itertools import product
+
+    from harness_rua.llm.prompt_loader import system_for
+
+    prompts = {(s, t): system_for(f"decide_s{s}_t{t}") for s, t in product(range(4), repeat=2)}
+    assert len(set(prompts.values())) == 16
+    for s, t in prompts:
+        head, contract = prompts[s, t].split("\nActions: ")
+        assert head == prompts[s, 0].split("\nActions: ")[0]
+        assert contract == prompts[0, t].split("\nActions: ")[1]
+        if s == 0:
+            assert not any(w in prompts[s, t].lower() for w in ("understand", "approach", "grasp"))
+        else:
+            assert head.startswith(prompts[s - 1, t].split("\nActions: ")[0])
+        if s == 1:
+            assert not any(
+                w in head.lower() for w in ("grip", "transport", "object", "release", "grasp")
+            )
+        if t < 2:
+            assert "approach" not in contract and "lift" not in contract
+        assert "plan_motion" not in prompts[s, t]
+        assert system_for(f"decide_t{t}") == prompts[3, t]
+
+
+@pytest.mark.parametrize("s", range(4))
+@pytest.mark.parametrize("t", range(4))
+def test_cells(make, s, t):
+    e = make(t, s=s)
+    assert e.max_turns == (150, 60, 20, 10)[t]
+    assert set(e.action_arity) == (
+        {"step", "open", "close"},
+        {"pose", "open", "close"},
+        {"pick", "place"},
+        {"pick_place"},
+    )[t] | {"stop"}
+    assert e.run()["reason"] == "stop" and e.state_id == "DECIDE"
+    assert e.logger.events[-1]["purpose"] == f"decide_s{s}_t{t}"
+    assert ("held_object_id" in e.last_receipt) == (t >= 2)
+
+
+def test_combined_forbidden(make):
+    e = make(3, list(ARGS), s=0)
+    assert e.run()["reason"] == "consecutive_errors"
+    assert not e.adapter.trace and e.llm.calls == 6
+
+
+@pytest.mark.parametrize(
+    "args", [["item", "item"], ["item", ""], ["item", "unknown"], [1, "dest"], ["item", None]]
+)
+def test_invalid_pair(make, args):
+    e = make(3, [dict(action="pick_place", args=args)], s=1)
+    assert e.run()["reason"] == "stop" and not e.adapter.trace
+    assert e.decide_history[0]["code"] == "EXC_INVALID_ARGS"
+
+
+def test_no_empty_place(make):
+    e = make(3, [dict(action="pick_place", args=["item", "dest"])], s=3)
+    e.core.verify_physical_state = Mock(side_effect=ToolError("EXC_EMPTY_GRASP"))
+    e._transfer = Mock(wraps=e._transfer)
+    assert e.run()["reason"] == "stop"
+    assert e._transfer.call_count == 1 and not e.held_object_id
+    assert not e.world.cached_plans and not e.world.grasp_offsets_tcp
+
+
+def test_memory(make):
+    e = make(
+        0,
+        [dict(action="open", args=[], thought=1), dict(action="open", args=[], extra=0)]
+        + [dict(action="open", args=[], thought="x" * 450)] * 11,
+    )
+    assert e.run()["reason"] == "stop" and len(e.adapter.trace) == 11
+    history = json.loads(e.llm.messages[-1][-1]["content"][0]["text"])["recent_history"]
+    assert [r["turn"] for r in history] == list(range(4, 14))
+    assert set(history[-1]) == {"turn", "action", "args", "status", "code"}
+    assert any(v.get("details", {}).get("thought") == "x" * 400 for v in e.logger.events)
+
+
+def test_format_and_infra(make):
+    from harness_rua.llm.cli_backends import CLIInfrastructureError
+
+    e = make(0)
+    e.llm.complete = Mock(
+        side_effect=[ValueError()] * 5 + [dict(action="open", args=[])] + [ValueError()] * 6
+    )
+    assert e.run()["reason"] == "consecutive_errors" and e.turn == 12
+    assert e.last_receipt["code"] == "EXC_INVALID_JSON"
+    e = make(0)
+    e.llm.complete = Mock(side_effect=CLIInfrastructureError("failed"))
+    with pytest.raises(CLIInfrastructureError):
+        e.run()
+    assert e.llm.complete.call_count == 1 and e.infra_crash and not e.adapter.trace

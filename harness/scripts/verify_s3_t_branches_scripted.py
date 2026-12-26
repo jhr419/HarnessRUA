@@ -66,9 +66,11 @@ def run(env, root, level, name, actions=()):
             else [("pose", *p.xyz[:2], p.xyz[2] - 0.02, *p.quat_xyzw)]
         )
     script = [dict(action=a, args=list(args)) for a, *args in [*actions, ("stop",)]]
-    if level == 3:
+    legacy = level == 3 and not actions
+    if legacy:
         script = [dict(task_plan=[dict(step_id="0", target_name=SRC, dest_name=DST)])]
-    log = EventLogger(root / f"t{level}_{name}.jsonl")
+    mode = "legacy_fsm" if legacy else "decide"
+    log = EventLogger(root / f"{mode}_t{level}_{name}.jsonl")
     try:
         e = HarnessEngine(
             env,
@@ -78,13 +80,19 @@ def run(env, root, level, name, actions=()):
             ScriptedMockLLMClient(script),
             None,
             tool_level=level,
-            max_turns=max(40, len(script)),
+            scaffolding_level=None if legacy else 3,
             timeout_s=600,
         )
+        if name == "empty":
+            # Close 10 cm above the nominal rim and let the unmodified verifier measure the miss.
+            from functools import partial
+
+            e.core.plan_motion = partial(e.core.plan_motion, offset_xyz=[0, 0, 0.1])
         result = e.run()
         end = env.get_arm_state()
         row = dict(
             level=level,
+            engine_mode=mode,
             fixture=name,
             turns=e.turn,
             calls=e.llm.calls,
@@ -105,12 +113,24 @@ def run(env, root, level, name, actions=()):
                             json.dumps(dict(grip=obs["previous"], bowl=obs["objects"][SRC]["xyz"]))
                         )
         print(json.dumps(row), flush=True)
-        if level == 3:
+        if legacy:
             assert result["harness_done"], result
         else:
             receipts = [v["details"]["receipt"] for v in log.events if v["type"] == "DecisionEvent"]
             assert len(receipts) == e.turn == len(actions) + 1
             assert result["reason"] == "stop" and receipts[-1]["control_steps"] == 0, result
+            if name in ("invalid", "empty"):
+                assert receipts[0]["code"] == (
+                    "EXC_INVALID_ARGS" if name == "invalid" else "EXC_EMPTY_GRASP"
+                )
+                assert (
+                    row["held"] is None
+                    and not e.world.cached_plans
+                    and not e.world.grasp_offsets_tcp
+                )
+                assert len(e.core.dispatched_segments) == (0 if name == "invalid" else 1)
+                assert not row["objective"]
+                return row
             assert all(r["status"] == "success" for r in receipts), [
                 r for r in receipts if r["status"] != "success"
             ]
@@ -133,7 +153,11 @@ def main():
             root = Path(directory)
             run(env, root, 3, "transfer")
             run(env, root, 2, "pick", [("pick", SRC)])
-            run(env, root, 2, "transfer", [("pick", SRC), ("place", DST)])
+            combined = run(env, root, 3, "transfer", [("pick_place", SRC, DST)])
+            split = run(env, root, 2, "transfer", [("pick", SRC), ("place", DST)])
+            assert combined["steps"] == split["steps"] == 264
+            run(env, root, 3, "invalid", [("pick_place", SRC, SRC)])
+            run(env, root, 3, "empty", [("pick_place", SRC, DST)])
             run(env, root, 1, "transfer", poses())
             a, b = [run(env, root, i, "down") for i in (1, 0)]
             assert a["steps"] == b["steps"] and abs(a["down_mm"] - 20) < 3

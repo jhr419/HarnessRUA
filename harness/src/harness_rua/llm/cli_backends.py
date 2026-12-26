@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness_rua.core.event_log import LLMCallEvent
+from harness_rua.llm.cli_diagnostics import classify, diagnostics, failure_kind
 from harness_rua.llm.client import (
     SYSTEM_PROMPT,
     messages_for_log,
@@ -382,6 +383,7 @@ class CLIClient:
         # event writes remain serialized even if the child fills its stderr pipe.
         outgoing = memoryview(payload.encode())
         out, err = bytearray(), bytearray()
+        self._pending_stream = (out, err)
         stderr_cursor = 0
         cursor = 0
         seen = {}
@@ -468,21 +470,31 @@ class CLIClient:
             start_new_session=True,
         )
         try:
-            stdout, stderr = self._stream(proc, payload, deadline)
-
-            if proc.returncode:
-                detail = redact((stderr or stdout)[-4000:])
-                if re.search(
-                    r"unauthorized|not logged in|login|authentication|rate.limit|429|502|503|connection|quota|network|sandbox|operation not permitted|unknown option|unrecognized",
-                    detail,
-                    re.I,
-                ):
-                    error = CLIInfrastructureError(
-                        f"{self.backend} infrastructure failure: {detail}"
+            self._pending_stream = None
+            try:
+                stdout, stderr = self._stream(proc, payload, deadline)
+            except Exception as exc:
+                if self._pending_stream:
+                    out, err = self._pending_stream
+                    exc.diagnostics = diagnostics(
+                        out.decode("utf8", "replace"),
+                        err.decode("utf8", "replace"),
+                        self.backend == "codex-cli",
                     )
-                    error.exit_code = proc.returncode
-                    raise error
-                error = ValueError(f"{self.backend} exited {proc.returncode}: {detail}")
+                if not isinstance(exc, (CLIInfrastructureError, EpisodeBudgetExceeded)):
+                    error = CLIInfrastructureError(str(exc))
+                    error.diagnostics = getattr(exc, "diagnostics", {})
+                    raise error from exc
+                raise
+            finally:
+                self._pending_stream = None
+            trace = diagnostics(stdout, stderr, self.backend == "codex-cli")
+            # A later action or output file cannot clear a transport failure.
+            if proc.returncode or trace["stdout_error"] or trace["stderr_error"]:
+                kind = failure_kind(trace)
+                error = CLIInfrastructureError(f"{self.backend} {kind} (exit {proc.returncode})")
+                error.diagnostics = dict(trace, response_discarded=True)
+                error.failure_kind = kind
                 error.exit_code = proc.returncode
                 raise error
             return stdout, stderr, proc.returncode
@@ -670,11 +682,14 @@ class CLIClient:
                 except ValueError:
                     continue
             envelope = rows
+            text = ""
             path = scratch / "output.txt"
             if path.exists() and path.read_text().strip():
                 text = path.read_text()
             else:
                 for row in rows:
+                    if not isinstance(row, dict):
+                        continue
                     item = row.get("item", {})
                     if item.get("type") in {"agent_message", "assistant_message"}:
                         text = item.get("text", text)
@@ -724,7 +739,7 @@ class CLIClient:
                     images.append(dest)
                 (scratch / "output.txt").write_text("")
                 prompt = build_cli_prompt(
-                    messages, images, include_tool_schemas=not purpose.startswith("decide_t")
+                    messages, images, include_tool_schemas=not purpose.startswith("decide_")
                 )
                 if attempt:
                     prompt += render("retry")
@@ -747,14 +762,21 @@ class CLIClient:
                     self._request_deadline = request_deadline
                     try:
                         stdout, stderr, code = self._run(command, payload, scratch, env)
-                    except ValueError as exc:
+                    except CLIInfrastructureError as exc:
+                        # Only negotiate an unsupported legacy input format, never reuse its output.
                         if (
-                            self.backend == "claude-cli"
+                            not purpose.startswith("decide_")
+                            and self.backend == "claude-cli"
                             and images
                             and not self._read_fallback
-                            and re.search(r"(stream.json|image|content.block)", str(exc), re.I)
+                            and getattr(exc, "failure_kind", None) == "cli_exit"
+                            and re.search(
+                                r"stream-json image content blocks unsupported",
+                                exc.diagnostics["stderr"],
+                                re.I,
+                            )
                         ):
-                            raw["compatibility_fallback"] = redact(str(exc))
+                            raw["compatibility_fallback"] = exc.diagnostics
                             self._read_fallback = True
                             command, payload = self._command(scratch, images, prompt, env)
                             stdout, stderr, code = self._run(command, payload, scratch, env)
@@ -762,7 +784,9 @@ class CLIClient:
                             raise
                     finally:
                         self._request_deadline = None
-                    raw.update(exit_code=code, stderr=redact(stderr))
+                    raw.update(
+                        exit_code=code, **diagnostics(stdout, stderr, self.backend == "codex-cli")
+                    )
                     if self.backend == "codex-cli":
                         raw.update(summary_mode=self.summary_mode, **public_metadata(stdout))
                         if self.summary_mode == "none":
@@ -771,10 +795,28 @@ class CLIClient:
                         raw["raw_text"] = redact(stdout)
                     text, tokens = self._parse_output(stdout, scratch)
                     raw.update(raw_text=redact(text))
-                    parsed = parse_json_response(text)
+                    parsed = parse_json_response(text, strict=purpose.startswith("decide_"))
                     raw.update(parsed=parsed)
                 except Exception as exc:
+                    if not isinstance(exc, EpisodeBudgetExceeded) and (
+                        isinstance(exc, OSError)
+                        or (isinstance(exc, ValueError) and raw.get("exit_code") != 0)
+                    ):
+                        exc = CLIInfrastructureError(redact(str(exc)))
+                    raw.update(getattr(exc, "diagnostics", {}))
+                    if isinstance(exc, (CLIInfrastructureError, EpisodeBudgetExceeded)):
+                        raw["response_discarded"] = True
+                    if isinstance(exc, EpisodeBudgetExceeded):
+                        kind = "episode_budget"
+                    elif isinstance(exc, ValueError) and raw.get("exit_code") == 0:
+                        kind = "model_json"
+                    else:
+                        kind = (
+                            getattr(exc, "failure_kind", None) or classify(str(exc)) or "cli_exit"
+                        )
+                    exc.failure_kind = kind
                     raw.update(
+                        failure_kind=kind,
                         exit_code=getattr(exc, "exit_code", raw.get("exit_code")),
                         error_type=type(exc).__name__,
                         message=redact(str(exc)),
@@ -792,9 +834,14 @@ class CLIClient:
                                 completion_tokens=tokens[1],
                             )
                         )
-                    if isinstance(exc, ValueError) and raw.get("exit_code") == 0 and attempt == 0:
+                    if (
+                        not purpose.startswith("decide_")
+                        and isinstance(exc, ValueError)
+                        and raw.get("exit_code") == 0
+                        and attempt == 0
+                    ):
                         continue
-                    raise
+                    raise exc
                 if self.logger:
                     self.logger.append(
                         LLMCallEvent(

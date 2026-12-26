@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from string import Template
@@ -29,9 +30,12 @@ def task_guidance(name):
 
 
 def system_for(purpose):
-    if purpose in ("decide_t0", "decide_t1", "decide_t2"):
-        common, *actions = render("decide_s3").split("<!-- level -->")
-        return common + actions[int(purpose[-1])].strip()
+    match = re.fullmatch(r"decide_(?:s([0-3])_)?t([0-3])", purpose)
+    if match:
+        s, t = map(int, match.groups("3"))
+        base, *actions = render("decide_matrix").split("<!-- actions -->")
+        guidance = base.split("<!-- guidance -->")[: s + 1]
+        return "\n".join(part.strip() for part in guidance) + "\nActions: " + actions[t].strip()
     parts = [render("system")]
     if purpose in {"init_plan", "recovery", "scene_review", "candidate_selection"}:
         parts.append(render(purpose))
