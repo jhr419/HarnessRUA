@@ -70,6 +70,7 @@ def main(argv=None, *, plan_only=False):
         default="libero_spatial",
     )
     parser.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
+    parser.add_argument("--macro-dof", type=int, choices=(4, 6), default=4)
     parser.add_argument("--robodojo-tasks", help="Comma-separated RoboDojo task names or all")
     parser.add_argument("--task-ids", "--task-id", default="0", help="Comma separated task IDs")
     parser.add_argument("--episodes-per-task", type=int, default=1)
@@ -153,6 +154,8 @@ def main(argv=None, *, plan_only=False):
         parser.error("--robodojo-tasks requires RoboDojo")
     if not robo or args.tool_level == 0 or args.geometry_tool == "off":
         del args.geometry_tool  # Preserve the original job schema when no tool is available.
+    if not robo or args.tool_level < 2 or args.macro_dof == 4:
+        del args.macro_dof
     if args.max_episodes_per_worker < 0:
         parser.error("--max-episodes-per-worker must be nonnegative")
     if args.max_turns is None or (robo and args.timeout_s is None):

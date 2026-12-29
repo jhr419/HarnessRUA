@@ -19,12 +19,16 @@ from harness_rua.runner.episode_runner import trajectory_path
 from harness_rua.runner.video import MultiCameraVideoRecorder
 
 
-def debug_client(level, logger):
+def debug_client(level, logger, *, macro_dof=4):
+    rotation = TOP_DOWN if macro_dof == 6 else (0,)
     response = (
         dict(action="step", args=["right", "z", -1]),
         dict(action="pose", args=["left", -0.2, -0.15, 0.95, *TOP_DOWN]),
-        dict(action="grasp_at", args=["right", 0.2, -0.15, 0.80, 0]),
-        dict(action="pick_place_at", args=["left", -0.2, -0.15, 0.8, 0, -0.1, -0.2, 0.8, 0]),
+        dict(action="grasp_at", args=["right", 0.2, -0.15, 0.80, *rotation]),
+        dict(
+            action="pick_place_at",
+            args=["left", -0.2, -0.15, 0.8, *rotation, -0.1, -0.2, 0.8, *rotation],
+        ),
     )[level]
     return ScriptedMockLLMClient([response, dict(action="stop", args=[])], logger=logger)
 
@@ -97,7 +101,7 @@ def run_policy(task_env):
     client = video = None
     info = {}
     try:
-        adapter = RoboDojoAdapter(task_env)
+        adapter = RoboDojoAdapter(task_env, macro_dof=job.get("macro_dof", 4))
         adapter.reset()
         if not adapter.debug:
             info["native_dir"] = str(Path(task_env.save_dir).resolve())
@@ -125,6 +129,7 @@ def run_policy(task_env):
                         "timeout_s",
                         "perception_mode",
                         "geometry_tool",
+                        "macro_dof",
                     )
                     if k in job
                 },
@@ -133,7 +138,7 @@ def run_policy(task_env):
         if adapter.debug:
             if job["llm_backend"] != "scripted":
                 raise ValueError("Debug transport requires the offline scripted backend")
-            client = debug_client(job["tool_level"], logger)
+            client = debug_client(job["tool_level"], logger, macro_dof=adapter.macro_dof)
         else:
             client = create_llm_client(job, logger=logger, start_monotonic=start)
         world = WorldState(instruction=adapter.instruction, active_camera="head")
@@ -308,6 +313,8 @@ def run_robodojo_episode(job):
     }
     if "geometry_tool" in job:
         summary["geometry_tool"] = job["geometry_tool"]
+    if "macro_dof" in job:
+        summary["macro_dof"] = job["macro_dof"]
     summary.update(
         bundle_path=str(bundle.root),
         episode_uid=bundle.root.name,

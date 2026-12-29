@@ -987,6 +987,8 @@ class HarnessEngine:
         content = [dict(type="text", text=json.dumps(obs)), *(image_part(f.rgb) for f in frames)]
         prefix = self.adapter.decide_prefix if self.adapter_actions else "decide"
         purpose = f"{prefix}_s{self.scaffolding_level}_t{self.tool_level}"
+        if self.tool_level in (2, 3) and getattr(self.adapter, "macro_dof", 4) == 6:
+            purpose += "_macro6"
         if self.geometry_enabled:
             purpose += "_triangulate"
         thought = ""

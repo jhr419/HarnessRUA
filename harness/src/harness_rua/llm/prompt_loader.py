@@ -29,11 +29,14 @@ def task_guidance(name):
     return template(name).template.partition("<!-- task-family -->")[2].strip()
 
 
-def system_for(purpose, *, geometry_tool="off"):
+def system_for(purpose, *, geometry_tool="off", macro_dof=4):
     # Keep prompt routing explicit and per request, including CLI system files.
     if purpose.endswith("_triangulate"):
         purpose = purpose.removesuffix("_triangulate")
         geometry_tool = "triangulate"
+    if purpose.endswith("_macro6"):
+        purpose = purpose.removesuffix("_macro6")
+        macro_dof = 6
     robo = purpose.startswith("decide_robodojo_")
     match = re.fullmatch(r"decide_(?:robodojo_)?(?:s([0-3])_)?t([0-3])", purpose)
     if match:
@@ -41,6 +44,8 @@ def system_for(purpose, *, geometry_tool="off"):
         matrix = render("decide_matrix_robodojo" if robo else "decide_matrix")
         baseline, _, geometry = matrix.partition("<!-- geometry -->")
         base, *actions = baseline.split("<!-- actions -->")
+        if robo and t in (2, 3) and macro_dof == 6:
+            actions[2:] = render("decide_robodojo_macro6").split("<!-- actions -->")
         guidance = base.split("<!-- guidance -->")[: s + 1]
         if robo and s == 3:
             from harness_rua.core.experience import library

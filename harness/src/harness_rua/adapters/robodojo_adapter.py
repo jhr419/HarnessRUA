@@ -152,7 +152,16 @@ class RoboDojoAdapter(EnvAdapter):
         dict(pick_place_at=9, push_along=7, home=1),
     )
 
-    def __init__(self, task_env, *, use_depthpro=False):
+    def __init__(self, task_env, *, use_depthpro=False, macro_dof=4):
+        if macro_dof not in (4, 6):
+            raise ValueError("Expected macro_dof 4 or 6")
+        self.macro_dof = macro_dof
+        if macro_dof == 6:
+            self.decide_actions = (
+                *self.decide_actions[:2],
+                dict(self.decide_actions[2], grasp_at=8, place_at=8),
+                dict(self.decide_actions[3], pick_place_at=15),
+            )
         self.env = task_env
         self.debug = os.environ.get("EVAL_ENV_TYPE") == "debug"
         if self.debug and hasattr(task_env, "robot_manager"):
@@ -450,14 +459,13 @@ class RoboDojoAdapter(EnvAdapter):
         if not all(type(v) in (float, int) and abs(v) < 1e6 and math.isfinite(v) for v in values):
             raise ToolError("EXC_INVALID_ARGS")
         if action == "pose":
-            q = values[3:]
-            if math.hypot(*q) < 1e-6:
-                raise ToolError("EXC_INVALID_ARGS")
-            sequence = [Pose3D(xyz=values[:3], quat_xyzw=Rotation.from_quat(q).as_quat())]
+            sequence = [_pose(values)]
         elif action == "home":
             sequence = [self._initial_arm_poses[arm], 1.0]
         elif action in ("open", "close"):
             sequence = [float(action == "open")]
+        elif self.macro_dof == 6 and action != "push_along":
+            sequence = _macro6(action, values)
         else:
             sequence = _macro(action, values)
         if action == "place_at" and not self._clear_for_transfer(arm, command):
@@ -476,7 +484,7 @@ class RoboDojoAdapter(EnvAdapter):
             if recovered and stage == "place_descend":
                 continue
             if recovered and stage == "retreat":
-                target = _above(values[-4:], 0.07)
+                target = self._alternate(sequence, values)
             result = self._stage(arm, stage, target, command, single=action == "pose")
             if (
                 stage == "home"
@@ -598,12 +606,17 @@ class RoboDojoAdapter(EnvAdapter):
             self.truncated_by_sim_end = True
         return result
 
+    def _alternate(self, sequence, values):
+        if self.macro_dof == 6:
+            return _approach(sequence[-3], 0.07)
+        return _above(values[-4:], 0.07)
+
     def _recover_transfer(self, arm, sequence, values, command):
-        # One alternate carry height. Never release on a failed approach or descent.
+        # One shorter offset. Never release on a failed approach or descent.
         if not self._clear_for_transfer(arm, command):
             return
         self._diag[arm]["fallback_used"] = True
-        alternate = _above(values[-4:], 0.07)
+        alternate = self._alternate(sequence, values)
         for stage, target in (("place_approach", alternate), ("place_descend", sequence[-3])):
             result = self._stage(arm, stage, target, command)
             if self.truncated_by_sim_end:
@@ -615,7 +628,7 @@ class RoboDojoAdapter(EnvAdapter):
         else:
             return
 
-        if len(values) == 4:
+        if len(sequence) == 4:  # Standalone place_at has no source pose.
             raise ToolError(
                 "TRANSFER_FAILED", "Placement blocked; jaw unchanged.", execution=result
             )
@@ -625,15 +638,21 @@ class RoboDojoAdapter(EnvAdapter):
 
     def _return_to_source(self, arm, values, command, *, low=False):
         self._diag[arm]["fallback_used"] = True
-        gx, gy, gz, gyaw = values[:4]
-        origin = (gx, gy, max(gz, 0.7725), gyaw)
-        raised = _above(origin, 0.10 if low else 0.14)
-        descent = _above(origin)
+        gx, gy, gz = values[:3]
+        origin = (gx, gy, max(gz, 0.7725))
+        dist = 0.10 if low else 0.14
+        if self.macro_dof == 6:
+            descent = _pose((*origin, *values[3:7]))
+            raised = _approach(descent, dist)
+        else:
+            descent = _above((*origin, values[3]))
+            raised = _above((*origin, values[3]), dist)
         if low:
             xy = self.arms[arm].tcp_pose_world.xyz[:2]
             if math.dist(xy, (gx, gy)) > self.profile.position_tolerance_m:
                 raise ToolError("LIFT_BLOCKED", "Outside source tolerance. Holding closed.")
-            descent = _above((*xy, *origin[2:]))
+            # A blocked lift must not drag the grasp laterally before release.
+            descent = Pose3D(xyz=(*xy, origin[2]), quat_xyzw=descent.quat_xyzw)
         stages = [] if low else [("return_approach", raised)]
         for stage, target in stages + [
             ("return_descend", descent),
@@ -642,7 +661,7 @@ class RoboDojoAdapter(EnvAdapter):
         ]:
             if (
                 stage == "release"
-                and math.dist(self.arms[arm].tcp_pose_world.xyz, origin[:3])
+                and math.dist(self.arms[arm].tcp_pose_world.xyz, origin)
                 > self.profile.position_tolerance_m
             ):
                 raise ToolError("SAFE_RETURN_FAILED", "Outside source tolerance. Holding closed.")
@@ -672,6 +691,40 @@ class RoboDojoAdapter(EnvAdapter):
     def close(self):
         # Simulator ownership remains with the native evaluation client.
         pass
+
+
+def _pose(values):
+    q = values[3:]
+    if len(q) != 4 or math.hypot(*q) < 1e-6:
+        raise ToolError("EXC_INVALID_ARGS")
+    return Pose3D(xyz=values[:3], quat_xyzw=Rotation.from_quat(q).as_quat())
+
+
+def _retract(xyz, quat_xyzw, dist):
+    """The X5 advances along local +X. Only the offset point gets a table floor."""
+    axis = Rotation.from_quat(quat_xyzw).apply([1, 0, 0])
+    x, y, z = np.asarray(xyz) - dist * axis
+    return x, y, max(z, 0.7725)
+
+
+def _approach(target, dist):
+    xyz = _retract(target.xyz, target.quat_xyzw, dist)
+    return Pose3D(xyz=xyz, quat_xyzw=target.quat_xyzw)
+
+
+def _macro6(action, values):
+    if action == "pick_place_at":
+        # Validate both targets before the first motion.
+        return _macro6("grasp_at", values[:7]) + _macro6("place_at", values[7:])
+    target = _pose(values)
+    pre = _approach(target, 0.10)
+    if action == "grasp_at":
+        x, y, z = target.xyz
+        lifts = [Pose3D(xyz=(x, y, z + dz), quat_xyzw=target.quat_xyzw) for dz in (0.03, 0.14)]
+        return [pre, 1.0, target, 0.0, *lifts]
+    if action == "place_at":
+        return [pre, target, 1.0, pre]
+    raise ToolError("EXC_INVALID_ARGS")
 
 
 def _above(point, dz=0.0):

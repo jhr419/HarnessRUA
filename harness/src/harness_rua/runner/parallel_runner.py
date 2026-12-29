@@ -183,6 +183,8 @@ class ParallelRolloutRunner:
             "wall_clock_s": elapsed,
             "infra_crash": True,
         }
+        if "macro_dof" in job:
+            metrics.update(macro_dof=job["macro_dof"], geometry_tool=job.get("geometry_tool", "off"))
         path = trajectory_path(job)
         was_empty = not path.exists() or path.stat().st_size == 0
         logger = EventLogger(path)
@@ -232,6 +234,8 @@ class ParallelRolloutRunner:
                 )
             if previous and previous.get("geometry_tool", "off") != job.get("geometry_tool", "off"):
                 raise ValueError("Cannot resume a different geometry tool. Use separate directories.")
+            if previous and previous.get("macro_dof", 4) != job.get("macro_dof", 4):
+                raise ValueError("Cannot resume a different macro DoF. Use separate directories.")
             if (
                 previous
                 and previous.get("engine_mode")

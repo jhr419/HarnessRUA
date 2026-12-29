@@ -76,6 +76,7 @@ def main(argv=None):
     p.add_argument("--env", choices=("libero", "mujoco_stub", "robodojo"))
     p.add_argument("--robodojo-tasks")
     p.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
+    p.add_argument("--macro-dof", type=int, choices=(4, 6), default=4)
     p.add_argument("--benchmark", default="libero_spatial")
     p.add_argument("--task-ids", default="0")
     for key, value in (
@@ -170,7 +171,7 @@ def main(argv=None):
         if s is not None:
             args += ["--scaffolding-level", str(s)]
         results = []
-        if a.dry_run and env == "robodojo" and a.geometry_tool != "off":
+        if a.dry_run and env == "robodojo" and (a.geometry_tool != "off" or a.macro_dof == 6):
             jobs = rollout(args, plan_only=True)
             fields = (
                 "job_id",
@@ -194,6 +195,7 @@ def main(argv=None):
             )
             plan = [
                 {k: job[k] for k in fields} | {"geometry_tool": job.get("geometry_tool", "off")}
+                | ({"macro_dof": job["macro_dof"]} if "macro_dof" in job else {})
                 for job in jobs
             ]
             (directory / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
