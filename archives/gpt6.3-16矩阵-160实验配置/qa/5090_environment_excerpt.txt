@@ -1,0 +1,7 @@
+d419d611ff7c5541be986c43e63420fa70e792c8
+4ebe9a7d3ab6574daffcbd368e47e812652b3c20
+NVIDIA GeForce RTX 5090, 580.196.07, 32607 MiB
+codex-cli 0.177.3
+Python 3.11.18
+isaacsim-kernel 5.1.0.0 has requirement websockets==12.0, but you have websockets 15.0.1.
+isaaclab 0.54.3 has requirement starlette==0.49.1, but you have starlette 0.45.3.

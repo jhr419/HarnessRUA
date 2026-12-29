@@ -1,0 +1,31 @@
+{
+  "id": "20261228_095440_robodojo__taskhang_mugs__ep0_61bc",
+  "cell": "S0_T3",
+  "task": "hang_mugs",
+  "stats": {
+    "observations": 13,
+    "rgb_files": 39,
+    "decisions": 13,
+    "queries": 4,
+    "points": 14,
+    "replayed_points": 14,
+    "accepted": 14,
+    "accepted_2_views": 14,
+    "next_observations": 4
+  },
+  "query_sizes": {
+    "4": 2,
+    "3": 2
+  },
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 3
+  },
+  "accounting": {
+    "total": 13,
+    "tokens": 204595,
+    "query_decision_tokens": 60379
+  },
+  "issues": {},
+  "event_sha256": "79c96c5dd736b69e92adbfdd48237535b78b8c09a802a0714ae2b12cb10c827a"
+}

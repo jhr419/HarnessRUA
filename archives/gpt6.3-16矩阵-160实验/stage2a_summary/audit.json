@@ -1,0 +1,31 @@
+{
+  "n": 120,
+  "issues": [],
+  "stats": {
+    "episodes": 120,
+    "valid": 120,
+    "mean_native_percent": 31.791666666666668,
+    "full_score_rate": 0.24166666666666667,
+    "objective_success_rate": 0.24166666666666667,
+    "mean_motion_turns": 21.433333333333334,
+    "mean_llm_calls": 28.291666666666668,
+    "mean_geometry_queries": 6.808333333333334,
+    "query_pass_rate": 0.988984088127295,
+    "all_points_query_pass_rate": 0.824969400244798,
+    "point_pass_rate": 0.9311864406779661,
+    "points_per_query": 3.610771113831089,
+    "query_use_rate": 1,
+    "mean_control_steps": 469.1333333333333,
+    "mean_tokens": 445614.73333333334,
+    "mean_prompt_tokens": 442966.0416666667,
+    "mean_completion_tokens": 2648.6916666666666,
+    "mean_wall_clock_s": 528.2981279986578,
+    "budget_exhausted_rate": 0.5416666666666666,
+    "infra_crash_rate": 0.0,
+    "queries": 817,
+    "points": 2950,
+    "passed": 2747,
+    "mean_episode_query_pass_rate": 0.9920984224109224,
+    "mean_episode_point_pass_rate": 0.940286814309343
+  }
+}

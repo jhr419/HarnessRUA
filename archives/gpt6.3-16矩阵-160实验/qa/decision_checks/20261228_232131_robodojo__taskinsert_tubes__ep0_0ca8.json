@@ -1,0 +1,21 @@
+{
+  "id": "20261228_232131_robodojo__taskinsert_tubes__ep0_0ca8",
+  "cell": "S2_T0",
+  "task": "insert_tubes",
+  "stats": {
+    "observations": 92,
+    "rgb_files": 276,
+    "decisions": 92
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 1
+  },
+  "accounting": {
+    "total": 92,
+    "tokens": 1340383
+  },
+  "issues": {},
+  "event_sha256": "3fbf186bc9eecd929b3740565ae761a4b3230cedb53b27df5986b16f565e2758"
+}

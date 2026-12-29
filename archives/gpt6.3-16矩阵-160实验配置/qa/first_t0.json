@@ -1,0 +1,30 @@
+{
+  "shard_a": {
+    "uid": "20261228_182600_robodojo__taskstack_bowls__ep0_18dd",
+    "perception_mode": "obs",
+    "seed": 0,
+    "max_turns": 150,
+    "timeout_s": 2400.0,
+    "model": "gpt-6.3-astra",
+    "reasoning_effort": "medium",
+    "geometry_tool": "off",
+    "query_fields_absent": true,
+    "prompt_sha256": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+    "views": 3,
+    "first_action": "step"
+  },
+  "shard_b": {
+    "uid": "20261228_182600_robodojo__taskhang_mugs__ep0_4ef0",
+    "perception_mode": "obs",
+    "seed": 0,
+    "max_turns": 150,
+    "timeout_s": 2400.0,
+    "model": "gpt-6.3-astra",
+    "reasoning_effort": "medium",
+    "geometry_tool": "off",
+    "query_fields_absent": true,
+    "prompt_sha256": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+    "views": 3,
+    "first_action": "step"
+  }
+}

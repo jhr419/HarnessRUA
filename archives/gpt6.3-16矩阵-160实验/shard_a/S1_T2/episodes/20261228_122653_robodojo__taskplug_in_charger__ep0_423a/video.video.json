@@ -1,0 +1,22 @@
+{
+  "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S1_T2/episodes/20261228_122653_robodojo__taskplug_in_charger__ep0_423a/video.mp4",
+  "mode": "every_control_step",
+  "codec": "h264",
+  "pixel_format": "yuv420p",
+  "cameras": [
+    "head",
+    "left_wrist",
+    "right_wrist"
+  ],
+  "camera_width": 640,
+  "camera_height": 480,
+  "header_height": 40,
+  "width": 1920,
+  "height": 520,
+  "fps": 25.0,
+  "frames": 9417,
+  "start_simulation_time": 0.0,
+  "end_simulation_time": 16.0,
+  "duration_s": 376.68,
+  "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S1_T2/episodes/20261228_122653_robodojo__taskplug_in_charger__ep0_423a/frames.jsonl"
+}

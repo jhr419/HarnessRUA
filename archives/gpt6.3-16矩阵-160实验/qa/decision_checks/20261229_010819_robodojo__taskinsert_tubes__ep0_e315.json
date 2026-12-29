@@ -1,0 +1,23 @@
+{
+  "id": "20261229_010819_robodojo__taskinsert_tubes__ep0_e315",
+  "cell": "S3_T0",
+  "task": "insert_tubes",
+  "stats": {
+    "observations": 143,
+    "rgb_files": 429,
+    "decisions": 143
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_cache_eof": 1,
+    "model_list_refresh_timeout": 2,
+    "websocket_fallback": 1
+  },
+  "accounting": {
+    "total": 143,
+    "tokens": 2115432
+  },
+  "issues": {},
+  "event_sha256": "afedfae9c8ebf37ad59a5ad355c1cad4cd0b84db65873ce76f147602968d610f"
+}

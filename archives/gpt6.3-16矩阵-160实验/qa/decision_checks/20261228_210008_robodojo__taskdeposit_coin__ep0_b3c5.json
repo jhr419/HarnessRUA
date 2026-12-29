@@ -1,0 +1,21 @@
+{
+  "id": "20261228_210008_robodojo__taskdeposit_coin__ep0_b3c5",
+  "cell": "S1_T0",
+  "task": "deposit_coin",
+  "stats": {
+    "observations": 89,
+    "rgb_files": 267,
+    "decisions": 89
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 2
+  },
+  "accounting": {
+    "total": 89,
+    "tokens": 1289829
+  },
+  "issues": {},
+  "event_sha256": "eea19faccefb961d41e5c694bd731f00639d44c98bf7f4ba3bda06503951a415"
+}

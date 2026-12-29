@@ -1,0 +1,33 @@
+{
+  "id": "20261228_150935_robodojo__taskstack_bowls__ep0_c0e4",
+  "cell": "S2_T3",
+  "task": "stack_bowls",
+  "stats": {
+    "observations": 7,
+    "rgb_files": 21,
+    "decisions": 7,
+    "queries": 3,
+    "points": 11,
+    "replayed_points": 11,
+    "accepted": 10,
+    "accepted_2_views": 10,
+    "next_observations": 3
+  },
+  "query_sizes": {
+    "4": 2,
+    "3": 1
+  },
+  "reject": {
+    "inconsistent_views": 1
+  },
+  "transport_warnings": {
+    "model_list_refresh_timeout": 2
+  },
+  "accounting": {
+    "total": 7,
+    "tokens": 107738,
+    "query_decision_tokens": 44687
+  },
+  "issues": {},
+  "event_sha256": "b5b79cbfc605924a28557e20e27e0fc0d00289411d763a48dfafc14c762b6ac0"
+}

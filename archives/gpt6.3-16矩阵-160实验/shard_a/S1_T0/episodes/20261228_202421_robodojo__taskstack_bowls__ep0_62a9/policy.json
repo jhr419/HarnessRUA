@@ -1,0 +1,42 @@
+{
+  "native_dir": "/home/jhr/RoboDojo/eval_result/RoboDojo/stack_bowls/HarnessRUA_ST/arx_x5/0_ckpt_name=S1_T0,action_type=joint/20261228_202421_robodojo__taskstack_bowls__ep0_62a9",
+  "instruction": "Stack the three bowls together.\n\n## Description\n\nNest all bowls together into one complete, upright, stable stack. The bottom bowl must sit flat on the tabletop, and each upper bowl must fit properly into the bowl below it rather than merely balancing on a rim, hanging at an angle, or remaining upside down outside the stack. Check for stuck, misaligned, or omitted bowls and adjust the existing stack as needed until every bowl is included. Confirm that the complete stack remains stable after release. Fully open both grippers and return both arms to their initial poses.\n\n## Scoring\n\n- 0: No two bowls are stacked correctly.\n- 15: Any two bowls are stacked upright and the gripper is open.\n- 100: All three bowls are stacked together, all bowls are upright, the bottom bowl is strictly and stably placed on the table, and the robot returns to origin.",
+  "debug": false,
+  "extra_decision_rounds": 0,
+  "autonomous_tools_enabled": false,
+  "reasoning_skills_enabled": false,
+  "physical_success": false,
+  "semantic_review": null,
+  "harness_done": false,
+  "llm_calls": 150,
+  "tool_calls": 150,
+  "recovery_triggers": 0,
+  "recovery_successes": 0,
+  "reason": "Turn budget exceeded",
+  "infra_crash": false,
+  "budget_exhausted": true,
+  "control_steps": 617,
+  "policy_wall_clock_s": 1371.275112911011,
+  "video": {
+    "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S1_T0/episodes/20261228_202421_robodojo__taskstack_bowls__ep0_62a9/video.mp4",
+    "mode": "every_control_step",
+    "codec": "h264",
+    "pixel_format": "yuv420p",
+    "cameras": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "camera_width": 640,
+    "camera_height": 480,
+    "header_height": 40,
+    "width": 1920,
+    "height": 520,
+    "fps": 25.0,
+    "frames": 33460,
+    "start_simulation_time": 0.0,
+    "end_simulation_time": 24.68,
+    "duration_s": 1338.4,
+    "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S1_T0/episodes/20261228_202421_robodojo__taskstack_bowls__ep0_62a9/frames.jsonl"
+  }
+}

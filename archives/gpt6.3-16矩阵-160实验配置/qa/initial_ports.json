@@ -1,0 +1,12 @@
+[
+  {
+    "task_name": "stack_bowls",
+    "ckpt_name": "S0_T1",
+    "port": "44613"
+  },
+  {
+    "task_name": "hang_mugs",
+    "ckpt_name": "S0_T1",
+    "port": "56169"
+  }
+]

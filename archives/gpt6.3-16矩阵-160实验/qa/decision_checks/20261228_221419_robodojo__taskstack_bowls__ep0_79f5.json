@@ -1,0 +1,21 @@
+{
+  "id": "20261228_221419_robodojo__taskstack_bowls__ep0_79f5",
+  "cell": "S2_T0",
+  "task": "stack_bowls",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_cache_eof": 1
+  },
+  "accounting": {
+    "total": 150,
+    "tokens": 2186098
+  },
+  "issues": {},
+  "event_sha256": "d0e99e87c88fd02d2915ca043b31366856313970bb317819c2025a9684064153"
+}

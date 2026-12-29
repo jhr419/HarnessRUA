@@ -1,0 +1,21 @@
+{
+  "id": "20261228_200656_robodojo__taskplug_in_charger__ep0_45bb",
+  "cell": "S0_T0",
+  "task": "plug_in_charger",
+  "stats": {
+    "observations": 107,
+    "rgb_files": 321,
+    "decisions": 107
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 2
+  },
+  "accounting": {
+    "total": 107,
+    "tokens": 1547894
+  },
+  "issues": {},
+  "event_sha256": "bde605976a79408c3e1b2b8e1e80bd8c6909ed2fce7e3b5b46610363f2e58c8a"
+}

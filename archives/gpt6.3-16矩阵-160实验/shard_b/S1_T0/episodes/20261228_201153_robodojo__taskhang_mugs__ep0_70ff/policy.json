@@ -1,0 +1,42 @@
+{
+  "native_dir": "/home/jhr/RoboDojo/eval_result/RoboDojo/hang_mugs/HarnessRUA_ST/arx_x5/0_ckpt_name=S1_T0,action_type=joint/20261228_201153_robodojo__taskhang_mugs__ep0_70ff",
+  "instruction": "Hang all the mugs on the mug rack.\n\n## Description\n\nHang every mug in the scene on the rack by its handle, one mug at a time. Each supporting branch must pass through the handle so that the rack bears the mug's weight, rather than the mug merely leaning against the rack or remaining held by a gripper. Confirm that each mug stays securely suspended after release before proceeding to the next, and correct any slipping, detachment, or interference between mugs. Release all mugs, fully open both grippers and return both arms to their initial poses.\n\n## Scoring\n\n- 0: No mug is hung on the mug rack.\n- 15: Any one mug is hung on the mug rack and the gripper is open.\n- 40: Any two mugs are hung on the mug rack.\n- 100: All three mugs are hung on the rack and the robot returns to origin.",
+  "debug": false,
+  "extra_decision_rounds": 0,
+  "autonomous_tools_enabled": false,
+  "reasoning_skills_enabled": false,
+  "physical_success": false,
+  "semantic_review": null,
+  "harness_done": false,
+  "llm_calls": 150,
+  "tool_calls": 150,
+  "recovery_triggers": 0,
+  "recovery_successes": 0,
+  "reason": "Turn budget exceeded",
+  "infra_crash": false,
+  "budget_exhausted": true,
+  "control_steps": 511,
+  "policy_wall_clock_s": 1391.9188935689745,
+  "video": {
+    "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S1_T0/episodes/20261228_201153_robodojo__taskhang_mugs__ep0_70ff/video.mp4",
+    "mode": "every_control_step",
+    "codec": "h264",
+    "pixel_format": "yuv420p",
+    "cameras": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "camera_width": 640,
+    "camera_height": 480,
+    "header_height": 40,
+    "width": 1920,
+    "height": 520,
+    "fps": 25.0,
+    "frames": 34249,
+    "start_simulation_time": 0.0,
+    "end_simulation_time": 20.44,
+    "duration_s": 1369.96,
+    "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S1_T0/episodes/20261228_201153_robodojo__taskhang_mugs__ep0_70ff/frames.jsonl"
+  }
+}

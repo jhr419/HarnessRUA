@@ -1,0 +1,31 @@
+{
+  "id": "20261228_130027_robodojo__taskplug_in_charger__ep0_1683",
+  "cell": "S1_T3",
+  "task": "plug_in_charger",
+  "stats": {
+    "observations": 12,
+    "rgb_files": 36,
+    "decisions": 12,
+    "queries": 6,
+    "points": 23,
+    "replayed_points": 23,
+    "accepted": 23,
+    "accepted_2_views": 23,
+    "next_observations": 6
+  },
+  "query_sizes": {
+    "4": 5,
+    "3": 1
+  },
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 1
+  },
+  "accounting": {
+    "total": 12,
+    "tokens": 190850,
+    "query_decision_tokens": 93567
+  },
+  "issues": {},
+  "event_sha256": "f269a0841dc0f797f1fdda16d6d56976dc00cc2fdf75613f6afb49ac2201636c"
+}

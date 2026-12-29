@@ -1,0 +1,19 @@
+{
+  "id": "20261228_191954_robodojo__taskpack_objects_into_box__ep0_5061",
+  "cell": "S0_T0",
+  "task": "pack_objects_into_box",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {},
+  "accounting": {
+    "total": 150,
+    "tokens": 2196353
+  },
+  "issues": {},
+  "event_sha256": "7d4a29934d7349bbca8e1f638c04ec35d24a55fbbad93bfddd042dfb11c1f9f8"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "20261228_225106_robodojo__taskinsert_key__ep0_b4b4",
+  "cell": "S2_T0",
+  "task": "insert_key",
+  "stats": {
+    "observations": 75,
+    "rgb_files": 225,
+    "decisions": 75
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {},
+  "accounting": {
+    "total": 75,
+    "tokens": 1092774
+  },
+  "issues": {},
+  "event_sha256": "024bcc22963097481373d953a96733c8251e8827ec4256cf7c3d4db5087626fe"
+}

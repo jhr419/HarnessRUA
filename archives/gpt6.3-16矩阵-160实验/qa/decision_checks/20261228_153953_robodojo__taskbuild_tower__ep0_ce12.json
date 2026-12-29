@@ -1,0 +1,34 @@
+{
+  "id": "20261228_153953_robodojo__taskbuild_tower__ep0_ce12",
+  "cell": "S3_T2",
+  "task": "build_tower",
+  "stats": {
+    "observations": 36,
+    "rgb_files": 108,
+    "decisions": 36,
+    "queries": 8,
+    "points": 30,
+    "replayed_points": 30,
+    "accepted": 28,
+    "accepted_2_views": 28,
+    "next_observations": 8
+  },
+  "query_sizes": {
+    "4": 7,
+    "2": 1
+  },
+  "reject": {
+    "inconsistent_views": 2
+  },
+  "transport_warnings": {
+    "model_list_refresh_timeout": 3,
+    "websocket_fallback": 2
+  },
+  "accounting": {
+    "total": 36,
+    "tokens": 580958,
+    "query_decision_tokens": 126857
+  },
+  "issues": {},
+  "event_sha256": "470b79f4586a24afb2c2745ab4fecb09afb4956dc6cf5f18170e31a0e2111262"
+}

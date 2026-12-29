@@ -1,0 +1,42 @@
+{
+  "native_dir": "/home/jhr/RoboDojo/eval_result/RoboDojo/stack_blocks/HarnessRUA_ST/arx_x5/0_ckpt_name=S0_T0,action_type=joint/20261228_185525_robodojo__taskstack_blocks__ep0_25ab",
+  "instruction": "Stack the three blocks with different textures.\n\n## Description\n\nStack all target blocks in the scene into one complete, stable tower, centering each upper block on the block below it. Choose the stacking order according to the actual shapes and positions, ensuring stable support between layers. After each placement, check whether the new block is displaced, tilted, or disturbing the existing structure, and repair any misalignment or collapse before continuing. Finish with the entire tower standing independently without gripper support. Fully open both grippers and return both arms to their initial poses.\n\n## Scoring\n\n- 0: No two-block stack is completed.\n- 15: Any two of the three blocks are stacked, and the gripper is open.\n- 100: All three blocks are stacked together and the robot returns to origin.",
+  "debug": false,
+  "extra_decision_rounds": 0,
+  "autonomous_tools_enabled": false,
+  "reasoning_skills_enabled": false,
+  "physical_success": false,
+  "semantic_review": null,
+  "harness_done": false,
+  "llm_calls": 150,
+  "tool_calls": 150,
+  "recovery_triggers": 0,
+  "recovery_successes": 0,
+  "reason": "Turn budget exceeded",
+  "infra_crash": false,
+  "budget_exhausted": true,
+  "control_steps": 506,
+  "policy_wall_clock_s": 1502.136178899993,
+  "video": {
+    "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S0_T0/episodes/20261228_185525_robodojo__taskstack_blocks__ep0_25ab/video.mp4",
+    "mode": "every_control_step",
+    "codec": "h264",
+    "pixel_format": "yuv420p",
+    "cameras": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "camera_width": 640,
+    "camera_height": 480,
+    "header_height": 40,
+    "width": 1920,
+    "height": 520,
+    "fps": 25.0,
+    "frames": 36884,
+    "start_simulation_time": 0.0,
+    "end_simulation_time": 20.24,
+    "duration_s": 1475.36,
+    "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S0_T0/episodes/20261228_185525_robodojo__taskstack_blocks__ep0_25ab/frames.jsonl"
+  }
+}

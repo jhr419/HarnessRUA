@@ -1,0 +1,42 @@
+{
+  "native_dir": "/home/jhr/RoboDojo/eval_result/RoboDojo/pack_objects_into_box/HarnessRUA_ST/arx_x5/0_ckpt_name=S2_T0,action_type=joint/20261228_225849_robodojo__taskpack_objects_into_box__ep0_b9fd",
+  "instruction": "Place all the objects into the box with their front sides facing left.\n\n## Description\n\nPack the toy car, hammer, toothbrush, and shoe into the box. Keep the box upright, with its long edges running from left to right across the table. Place each object lengthwise, parallel to the box's long edges. Orient the toy car with its front pointing left and its rear pointing right, the hammer with its head on the left and its handle on the right, the toothbrush with its brush head on the left and its handle on the right, and the shoe with its toe pointing left and its heel pointing right. Plan the packing order according to the objects' sizes and the available space in the box, leaving room for the remaining objects. Every object must fit entirely inside the box and rest on the box bottom or another stable supporting surface. No object may protrude outside the box or rest unstably. Once all objects are correctly positioned, oriented, and supported, release all objects, fully open both grippers and return both arms to their initial poses.\n\n## Scoring\n\n- 0: No object is placed correctly into the box.\n- 10: Any one object is inside the box with its front side facing left, the box is aligned, and the gripper is open.\n- 25: Any two objects are placed correctly into the box.\n- 50: Any three objects are placed correctly into the box.\n- 100: All four objects are placed in the aligned box with correct facing direction, and the robot returns to origin.",
+  "debug": false,
+  "extra_decision_rounds": 0,
+  "autonomous_tools_enabled": false,
+  "reasoning_skills_enabled": false,
+  "physical_success": false,
+  "semantic_review": null,
+  "harness_done": false,
+  "llm_calls": 150,
+  "tool_calls": 150,
+  "recovery_triggers": 0,
+  "recovery_successes": 0,
+  "reason": "Turn budget exceeded",
+  "infra_crash": false,
+  "budget_exhausted": true,
+  "control_steps": 528,
+  "policy_wall_clock_s": 1323.1435126810102,
+  "video": {
+    "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S2_T0/episodes/20261228_225849_robodojo__taskpack_objects_into_box__ep0_b9fd/video.mp4",
+    "mode": "every_control_step",
+    "codec": "h264",
+    "pixel_format": "yuv420p",
+    "cameras": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "camera_width": 640,
+    "camera_height": 480,
+    "header_height": 40,
+    "width": 1920,
+    "height": 520,
+    "fps": 25.0,
+    "frames": 32433,
+    "start_simulation_time": 0.0,
+    "end_simulation_time": 21.12,
+    "duration_s": 1297.32,
+    "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S2_T0/episodes/20261228_225849_robodojo__taskpack_objects_into_box__ep0_b9fd/frames.jsonl"
+  }
+}

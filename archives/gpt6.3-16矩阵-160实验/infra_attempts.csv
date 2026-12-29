@@ -1,0 +1,2 @@
+episode_uid,cell,task,shard,canonical,infra_crash,reason,llm_calls,control_steps,tokens,wall_clock_s,recorded_calls,discarded,recorded_tokens,recorded_decisions,recorded_steps,recorded_queries,low_steps,bundle_path,status
+20261228_140014_robodojo__taskinsert_tubes__ep0_efe5,S2_T1,insert_tubes,shard_a,False,True,infra_crash,42,453,637783,801.098714421998,42,1,637783,42,453,7,453,/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_a/S2_T1/episodes/20261228_140014_robodojo__taskinsert_tubes__ep0_efe5,superseded

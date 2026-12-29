@@ -1,0 +1,42 @@
+{
+  "native_dir": "/home/jhr/RoboDojo/eval_result/RoboDojo/deposit_coin/HarnessRUA_ST/arx_x5/0_ckpt_name=S2_T0,action_type=joint/20261228_223729_robodojo__taskdeposit_coin__ep0_f9d0",
+  "instruction": "Pick up the coin from the holder and insert it precisely into the coin bank.\n\n## Description\n\nRemove the coin from its holder and deposit it completely into the coin bank through the slot. Confirm that the coin itself is being handled and that it actually enters the opening rather than remaining above it, resting on an edge, or becoming stuck in the slot. If it has not fully entered, continue correcting its placement until the entire coin is inside the bank. Release the coin, then fully open both grippers and return both arms to their initial poses.\n\n## Scoring\n\n- 0: The coin is not lifted.\n- 20: The coin is lifted at least 8 cm.\n- 100: The coin bounding box is inside the coin bank slot region, and the robot returns to origin.",
+  "debug": false,
+  "extra_decision_rounds": 0,
+  "autonomous_tools_enabled": false,
+  "reasoning_skills_enabled": false,
+  "physical_success": false,
+  "semantic_review": null,
+  "harness_done": false,
+  "llm_calls": 90,
+  "tool_calls": 90,
+  "recovery_triggers": 0,
+  "recovery_successes": 0,
+  "reason": "simulator_end",
+  "infra_crash": false,
+  "budget_exhausted": true,
+  "control_steps": 300,
+  "policy_wall_clock_s": 778.5025267399906,
+  "video": {
+    "path": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S2_T0/episodes/20261228_223729_robodojo__taskdeposit_coin__ep0_f9d0/video.mp4",
+    "mode": "every_control_step",
+    "codec": "h264",
+    "pixel_format": "yuv420p",
+    "cameras": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "camera_width": 640,
+    "camera_height": 480,
+    "header_height": 40,
+    "width": 1920,
+    "height": 520,
+    "fps": 25.0,
+    "frames": 19113,
+    "start_simulation_time": 0.0,
+    "end_simulation_time": 12.0,
+    "duration_s": 764.52,
+    "frame_manifest": "/home/jhr/HarnessRUA-v05/outputs/robodojo_main_gpt63_locate3d/shard_b/S2_T0/episodes/20261228_223729_robodojo__taskdeposit_coin__ep0_f9d0/frames.jsonl"
+  }
+}

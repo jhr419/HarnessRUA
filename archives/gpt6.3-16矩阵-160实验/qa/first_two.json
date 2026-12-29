@@ -1,0 +1,49 @@
+{
+  "episodes": {
+    "shard_a": {
+      "id": "20261228_082806_robodojo__taskstack_bowls__ep0_526a",
+      "task": "stack_bowls",
+      "calls": 30,
+      "decisions": 30,
+      "f4_complete": true,
+      "prompt_matches": true,
+      "query_sizes": [
+        4,
+        4,
+        4,
+        3,
+        3
+      ],
+      "query_steps": 0,
+      "control_steps": 278,
+      "port_collision": false,
+      "finished": true
+    },
+    "shard_b": {
+      "id": "20261228_082806_robodojo__taskhang_mugs__ep0_761d",
+      "task": "hang_mugs",
+      "calls": 71,
+      "decisions": 71,
+      "f4_complete": true,
+      "prompt_matches": true,
+      "query_sizes": [
+        4,
+        4,
+        4,
+        4,
+        3,
+        1,
+        4,
+        3,
+        2,
+        3,
+        4
+      ],
+      "query_steps": 0,
+      "control_steps": 567,
+      "port_collision": false,
+      "finished": true
+    }
+  },
+  "peak_mib_at_check": 19298
+}

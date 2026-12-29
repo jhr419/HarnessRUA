@@ -1,0 +1,34 @@
+{
+  "id": "20261228_161623_robodojo__taskpack_objects_into_box__ep0_adcc",
+  "cell": "S3_T1",
+  "task": "pack_objects_into_box",
+  "stats": {
+    "observations": 75,
+    "rgb_files": 225,
+    "decisions": 75,
+    "queries": 15,
+    "points": 53,
+    "replayed_points": 53,
+    "accepted": 43,
+    "accepted_2_views": 43,
+    "next_observations": 15
+  },
+  "query_sizes": {
+    "4": 8,
+    "3": 7
+  },
+  "reject": {
+    "inconsistent_views": 9,
+    "poor_parallax": 1
+  },
+  "transport_warnings": {
+    "model_list_refresh_timeout": 7
+  },
+  "accounting": {
+    "total": 75,
+    "tokens": 1201516,
+    "query_decision_tokens": 239014
+  },
+  "issues": {},
+  "event_sha256": "2ff288431e54c7e93bdd83aafb0b5d0a7a4e6bc4f765472eed72e99e66a5ddd1"
+}

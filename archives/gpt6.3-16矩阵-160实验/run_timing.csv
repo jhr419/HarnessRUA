@@ -1,0 +1,6 @@
+phase,shard,start_utc,end_utc,elapsed_seconds,peak_mib,samples,exit_code,log
+phase2a,a,2026-12-28 08:28:06,2026-12-28 18:14:28,35182,20858,17588,0,logs/phase2a_shard_a_20261228T082806Z.log
+phase2a,b,2026-12-28 08:28:06,2026-12-28 16:22:04,28438,20858,14217,0,logs/phase2a_shard_b_20261228T082806Z.log
+phase2a_retry,a,2026-12-28 18:15:01,2026-12-28 18:24:45,584,10131,292,0,logs/phase2a_retry_shard_a_20261228T181501Z.log
+phase2b,a,2026-12-28 18:25:59,2026-12-29 01:55:30,26971,19734,13483,0,logs/phase2b_shard_a_20261228T182559Z.log
+phase2b,b,2026-12-28 18:25:59,2026-12-29 01:12:07,24368,19734,12182,0,logs/phase2b_shard_b_20261228T182559Z.log

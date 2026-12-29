@@ -1,0 +1,16 @@
+{
+  "episodes": 160,
+  "valid": 160,
+  "mean_native_percent": 26.09375,
+  "valid_mean_percent": 26.09375,
+  "full_score_rate": 0.1875,
+  "objective_success_rate": 0.1875,
+  "mean_llm_calls": 54.15,
+  "mean_control_steps": 457.525,
+  "mean_tokens": 815827.68125,
+  "mean_prompt_tokens": 812242.70625,
+  "mean_completion_tokens": 3584.975,
+  "mean_wall_clock_s": 717.0488637039064,
+  "budget_exhausted_rate": 0.64375,
+  "infra_crash_rate": 0
+}

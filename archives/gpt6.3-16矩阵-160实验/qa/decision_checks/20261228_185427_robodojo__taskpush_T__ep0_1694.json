@@ -1,0 +1,21 @@
+{
+  "id": "20261228_185427_robodojo__taskpush_T__ep0_1694",
+  "cell": "S0_T0",
+  "task": "push_T",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_list_refresh_timeout": 1
+  },
+  "accounting": {
+    "total": 150,
+    "tokens": 2171569
+  },
+  "issues": {},
+  "event_sha256": "e32ee375bd574124c446b3971d51361493cdb01d4496fd2fa3b3d4d4de2a72c6"
+}

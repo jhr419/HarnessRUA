@@ -1,0 +1,21 @@
+{
+  "id": "20261228_201153_robodojo__taskhang_mugs__ep0_70ff",
+  "cell": "S1_T0",
+  "task": "hang_mugs",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {
+    "model_cache_eof": 1
+  },
+  "accounting": {
+    "total": 150,
+    "tokens": 2181172
+  },
+  "issues": {},
+  "event_sha256": "00e12b99d56d76621a5f796676256c02226f00337fb4396227c2a26874711440"
+}

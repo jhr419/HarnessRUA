@@ -1,0 +1,19 @@
+{
+  "id": "20261228_185525_robodojo__taskstack_blocks__ep0_25ab",
+  "cell": "S0_T0",
+  "task": "stack_blocks",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {},
+  "accounting": {
+    "total": 150,
+    "tokens": 2173572
+  },
+  "issues": {},
+  "event_sha256": "555ed56f1c11bb161106b976da7065d57ce782007a1b93eeeb141c5ecb93716f"
+}

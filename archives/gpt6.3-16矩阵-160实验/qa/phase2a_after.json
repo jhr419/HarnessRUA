@@ -1,0 +1,1088 @@
+{
+  "phase": "phase2a",
+  "utc": "2026-12-28T18:25:36.060583+00:00",
+  "infra_crashes": [],
+  "affected": [],
+  "episodes": {
+    "shard_a/S0_T1/insert_tubes": {
+      "uid": "20261228_091157_robodojo__taskinsert_tubes__ep0_c63c",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 73,
+      "steps": 458
+    },
+    "shard_a/S0_T1/pack_objects_into_box": {
+      "uid": "20261228_085429_robodojo__taskpack_objects_into_box__ep0_39ac",
+      "infra_crash": false,
+      "score": 50.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 69,
+      "steps": 591
+    },
+    "shard_a/S0_T1/plug_in_charger": {
+      "uid": "20261228_093304_robodojo__taskplug_in_charger__ep0_44dc",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 62,
+      "steps": 400
+    },
+    "shard_a/S0_T1/push_T": {
+      "uid": "20261228_083543_robodojo__taskpush_T__ep0_1073",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 78,
+      "steps": 441
+    },
+    "shard_a/S0_T1/stack_bowls": {
+      "uid": "20261228_082806_robodojo__taskstack_bowls__ep0_526a",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 30,
+      "steps": 278
+    },
+    "shard_a/S0_T2/insert_tubes": {
+      "uid": "20261228_101017_robodojo__taskinsert_tubes__ep0_5fbb",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 8,
+      "steps": 90
+    },
+    "shard_a/S0_T2/pack_objects_into_box": {
+      "uid": "20261228_095948_robodojo__taskpack_objects_into_box__ep0_7bf8",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 35,
+      "steps": 803
+    },
+    "shard_a/S0_T2/plug_in_charger": {
+      "uid": "20261228_101240_robodojo__taskplug_in_charger__ep0_bbc4",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 22,
+      "steps": 400
+    },
+    "shard_a/S0_T2/push_T": {
+      "uid": "20261228_095307_robodojo__taskpush_T__ep0_474d",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 21,
+      "steps": 600
+    },
+    "shard_a/S0_T2/stack_bowls": {
+      "uid": "20261228_094814_robodojo__taskstack_bowls__ep0_d489",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 13,
+      "steps": 598
+    },
+    "shard_a/S0_T3/insert_tubes": {
+      "uid": "20261228_103625_robodojo__taskinsert_tubes__ep0_56f2",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 500
+    },
+    "shard_a/S0_T3/pack_objects_into_box": {
+      "uid": "20261228_102821_robodojo__taskpack_objects_into_box__ep0_ebec",
+      "infra_crash": false,
+      "score": 50.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 19,
+      "steps": 1300
+    },
+    "shard_a/S0_T3/plug_in_charger": {
+      "uid": "20261228_104014_robodojo__taskplug_in_charger__ep0_c768",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 15,
+      "steps": 400
+    },
+    "shard_a/S0_T3/push_T": {
+      "uid": "20261228_102216_robodojo__taskpush_T__ep0_d5d0",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 19,
+      "steps": 600
+    },
+    "shard_a/S0_T3/stack_bowls": {
+      "uid": "20261228_101935_robodojo__taskstack_bowls__ep0_91b5",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 335
+    },
+    "shard_a/S1_T1/insert_tubes": {
+      "uid": "20261228_112852_robodojo__taskinsert_tubes__ep0_b8d1",
+      "infra_crash": false,
+      "score": 40.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 60,
+      "steps": 500
+    },
+    "shard_a/S1_T1/pack_objects_into_box": {
+      "uid": "20261228_111137_robodojo__taskpack_objects_into_box__ep0_bbc8",
+      "infra_crash": false,
+      "score": 25.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 72,
+      "steps": 666
+    },
+    "shard_a/S1_T1/plug_in_charger": {
+      "uid": "20261228_114456_robodojo__taskplug_in_charger__ep0_5ba5",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 65,
+      "steps": 400
+    },
+    "shard_a/S1_T1/push_T": {
+      "uid": "20261228_105352_robodojo__taskpush_T__ep0_f06a",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 75,
+      "steps": 546
+    },
+    "shard_a/S1_T1/stack_bowls": {
+      "uid": "20261228_104518_robodojo__taskstack_bowls__ep0_1335",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 36,
+      "steps": 369
+    },
+    "shard_a/S1_T2/insert_tubes": {
+      "uid": "20261228_122400_robodojo__taskinsert_tubes__ep0_196e",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 8,
+      "steps": 86
+    },
+    "shard_a/S1_T2/pack_objects_into_box": {
+      "uid": "20261228_121636_robodojo__taskpack_objects_into_box__ep0_54bc",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 21,
+      "steps": 724
+    },
+    "shard_a/S1_T2/plug_in_charger": {
+      "uid": "20261228_122653_robodojo__taskplug_in_charger__ep0_423a",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 19,
+      "steps": 400
+    },
+    "shard_a/S1_T2/push_T": {
+      "uid": "20261228_120613_robodojo__taskpush_T__ep0_d5e4",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 35,
+      "steps": 504
+    },
+    "shard_a/S1_T2/stack_bowls": {
+      "uid": "20261228_120234_robodojo__taskstack_bowls__ep0_a7de",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 336
+    },
+    "shard_a/S1_T3/insert_tubes": {
+      "uid": "20261228_125557_robodojo__taskinsert_tubes__ep0_fcef",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 500
+    },
+    "shard_a/S1_T3/pack_objects_into_box": {
+      "uid": "20261228_124600_robodojo__taskpack_objects_into_box__ep0_d6e1",
+      "infra_crash": false,
+      "score": 25.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 22,
+      "steps": 1300
+    },
+    "shard_a/S1_T3/plug_in_charger": {
+      "uid": "20261228_130027_robodojo__taskplug_in_charger__ep0_1683",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 12,
+      "steps": 400
+    },
+    "shard_a/S1_T3/push_T": {
+      "uid": "20261228_123717_robodojo__taskpush_T__ep0_6ebf",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 26,
+      "steps": 536
+    },
+    "shard_a/S1_T3/stack_bowls": {
+      "uid": "20261228_123416_robodojo__taskstack_bowls__ep0_b467",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 6,
+      "steps": 349
+    },
+    "shard_a/S2_T1/insert_tubes": {
+      "uid": "20261228_181502_robodojo__taskinsert_tubes__ep0_b580",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 34,
+      "steps": 281
+    },
+    "shard_a/S2_T1/pack_objects_into_box": {
+      "uid": "20261228_133739_robodojo__taskpack_objects_into_box__ep0_fce3",
+      "infra_crash": false,
+      "score": 50.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 75,
+      "steps": 568
+    },
+    "shard_a/S2_T1/plug_in_charger": {
+      "uid": "20261228_141335_robodojo__taskplug_in_charger__ep0_acfa",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 50,
+      "steps": 400
+    },
+    "shard_a/S2_T1/push_T": {
+      "uid": "20261228_131606_robodojo__taskpush_T__ep0_7cd0",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 75,
+      "steps": 575
+    },
+    "shard_a/S2_T1/stack_bowls": {
+      "uid": "20261228_130522_robodojo__taskstack_bowls__ep0_e84f",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 40,
+      "steps": 341
+    },
+    "shard_a/S2_T2/insert_tubes": {
+      "uid": "20261228_145719_robodojo__taskinsert_tubes__ep0_7e9e",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 8,
+      "steps": 86
+    },
+    "shard_a/S2_T2/pack_objects_into_box": {
+      "uid": "20261228_144154_robodojo__taskpack_objects_into_box__ep0_545e",
+      "infra_crash": false,
+      "score": 25.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 40,
+      "steps": 1201
+    },
+    "shard_a/S2_T2/plug_in_charger": {
+      "uid": "20261228_150024_robodojo__taskplug_in_charger__ep0_6f4d",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 23,
+      "steps": 400
+    },
+    "shard_a/S2_T2/push_T": {
+      "uid": "20261228_143335_robodojo__taskpush_T__ep0_2de1",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 20,
+      "steps": 600
+    },
+    "shard_a/S2_T2/stack_bowls": {
+      "uid": "20261228_143002_robodojo__taskstack_bowls__ep0_efe0",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 324
+    },
+    "shard_a/S2_T3/insert_tubes": {
+      "uid": "20261228_152955_robodojo__taskinsert_tubes__ep0_523c",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 8,
+      "steps": 321
+    },
+    "shard_a/S2_T3/pack_objects_into_box": {
+      "uid": "20261228_151954_robodojo__taskpack_objects_into_box__ep0_6d20",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 21,
+      "steps": 1300
+    },
+    "shard_a/S2_T3/plug_in_charger": {
+      "uid": "20261228_153355_robodojo__taskplug_in_charger__ep0_0b36",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 12,
+      "steps": 400
+    },
+    "shard_a/S2_T3/push_T": {
+      "uid": "20261228_151238_robodojo__taskpush_T__ep0_3d8e",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 19,
+      "steps": 594
+    },
+    "shard_a/S2_T3/stack_bowls": {
+      "uid": "20261228_150935_robodojo__taskstack_bowls__ep0_c0e4",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 330
+    },
+    "shard_a/S3_T1/insert_tubes": {
+      "uid": "20261228_163959_robodojo__taskinsert_tubes__ep0_bd68",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 55,
+      "steps": 500
+    },
+    "shard_a/S3_T1/pack_objects_into_box": {
+      "uid": "20261228_161623_robodojo__taskpack_objects_into_box__ep0_adcc",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 75,
+      "steps": 485
+    },
+    "shard_a/S3_T1/plug_in_charger": {
+      "uid": "20261228_165604_robodojo__taskplug_in_charger__ep0_7ac3",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 51,
+      "steps": 400
+    },
+    "shard_a/S3_T1/push_T": {
+      "uid": "20261228_155352_robodojo__taskpush_T__ep0_f6e0",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 77,
+      "steps": 453
+    },
+    "shard_a/S3_T1/stack_bowls": {
+      "uid": "20261228_153859_robodojo__taskstack_bowls__ep0_bad7",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 48,
+      "steps": 436
+    },
+    "shard_a/S3_T2/insert_tubes": {
+      "uid": "20261228_173450_robodojo__taskinsert_tubes__ep0_ea1f",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 15,
+      "steps": 165
+    },
+    "shard_a/S3_T2/pack_objects_into_box": {
+      "uid": "20261228_172116_robodojo__taskpack_objects_into_box__ep0_a7cb",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 40,
+      "steps": 1300
+    },
+    "shard_a/S3_T2/plug_in_charger": {
+      "uid": "20261228_173924_robodojo__taskplug_in_charger__ep0_d5e4",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 19,
+      "steps": 400
+    },
+    "shard_a/S3_T2/push_T": {
+      "uid": "20261228_171422_robodojo__taskpush_T__ep0_bb06",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 18,
+      "steps": 600
+    },
+    "shard_a/S3_T2/stack_bowls": {
+      "uid": "20261228_171054_robodojo__taskstack_bowls__ep0_c286",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 350
+    },
+    "shard_a/S3_T3/insert_tubes": {
+      "uid": "20261228_180609_robodojo__taskinsert_tubes__ep0_de79",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 500
+    },
+    "shard_a/S3_T3/pack_objects_into_box": {
+      "uid": "20261228_175614_robodojo__taskpack_objects_into_box__ep0_1614",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 27,
+      "steps": 1103
+    },
+    "shard_a/S3_T3/plug_in_charger": {
+      "uid": "20261228_180950_robodojo__taskplug_in_charger__ep0_f74e",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 12,
+      "steps": 400
+    },
+    "shard_a/S3_T3/push_T": {
+      "uid": "20261228_174906_robodojo__taskpush_T__ep0_962e",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 21,
+      "steps": 600
+    },
+    "shard_a/S3_T3/stack_bowls": {
+      "uid": "20261228_174603_robodojo__taskstack_bowls__ep0_24b7",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 353
+    },
+    "shard_b/S0_T1/build_tower": {
+      "uid": "20261228_091128_robodojo__taskbuild_tower__ep0_5781",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 68,
+      "steps": 513
+    },
+    "shard_b/S0_T1/deposit_coin": {
+      "uid": "20261228_085250_robodojo__taskdeposit_coin__ep0_60df",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 37,
+      "steps": 300
+    },
+    "shard_b/S0_T1/hang_mugs": {
+      "uid": "20261228_082806_robodojo__taskhang_mugs__ep0_761d",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 71,
+      "steps": 567
+    },
+    "shard_b/S0_T1/insert_key": {
+      "uid": "20261228_090230_robodojo__taskinsert_key__ep0_a8e3",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 38,
+      "steps": 229
+    },
+    "shard_b/S0_T1/stack_blocks": {
+      "uid": "20261228_084651_robodojo__taskstack_blocks__ep0_b45b",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 22,
+      "steps": 193
+    },
+    "shard_b/S0_T2/build_tower": {
+      "uid": "20261228_094309_robodojo__taskbuild_tower__ep0_ae51",
+      "infra_crash": false,
+      "score": 30.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 41,
+      "steps": 1035
+    },
+    "shard_b/S0_T2/deposit_coin": {
+      "uid": "20261228_093543_robodojo__taskdeposit_coin__ep0_6a4c",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 10,
+      "steps": 300
+    },
+    "shard_b/S0_T2/hang_mugs": {
+      "uid": "20261228_092802_robodojo__taskhang_mugs__ep0_8259",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 13,
+      "steps": 143
+    },
+    "shard_b/S0_T2/insert_key": {
+      "uid": "20261228_093911_robodojo__taskinsert_key__ep0_f244",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 12,
+      "steps": 300
+    },
+    "shard_b/S0_T2/stack_blocks": {
+      "uid": "20261228_093224_robodojo__taskstack_blocks__ep0_1ff0",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 199
+    },
+    "shard_b/S0_T3/build_tower": {
+      "uid": "20261228_100854_robodojo__taskbuild_tower__ep0_2557",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 17,
+      "steps": 1050
+    },
+    "shard_b/S0_T3/deposit_coin": {
+      "uid": "20261228_100230_robodojo__taskdeposit_coin__ep0_f22e",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 300
+    },
+    "shard_b/S0_T3/hang_mugs": {
+      "uid": "20261228_095440_robodojo__taskhang_mugs__ep0_61bc",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 13,
+      "steps": 567
+    },
+    "shard_b/S0_T3/insert_key": {
+      "uid": "20261228_100526_robodojo__taskinsert_key__ep0_655f",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 300
+    },
+    "shard_b/S0_T3/stack_blocks": {
+      "uid": "20261228_100016_robodojo__taskstack_blocks__ep0_9648",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 5,
+      "steps": 243
+    },
+    "shard_b/S1_T1/build_tower": {
+      "uid": "20261228_105844_robodojo__taskbuild_tower__ep0_94fd",
+      "infra_crash": false,
+      "score": 30.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 71,
+      "steps": 558
+    },
+    "shard_b/S1_T1/deposit_coin": {
+      "uid": "20261228_104019_robodojo__taskdeposit_coin__ep0_2ca6",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 38,
+      "steps": 300
+    },
+    "shard_b/S1_T1/hang_mugs": {
+      "uid": "20261228_101512_robodojo__taskhang_mugs__ep0_8d38",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 73,
+      "steps": 592
+    },
+    "shard_b/S1_T1/insert_key": {
+      "uid": "20261228_104947_robodojo__taskinsert_key__ep0_03f7",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 35,
+      "steps": 242
+    },
+    "shard_b/S1_T1/stack_blocks": {
+      "uid": "20261228_103359_robodojo__taskstack_blocks__ep0_d420",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 27,
+      "steps": 196
+    },
+    "shard_b/S1_T2/build_tower": {
+      "uid": "20261228_113056_robodojo__taskbuild_tower__ep0_7ee7",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 34,
+      "steps": 1050
+    },
+    "shard_b/S1_T2/deposit_coin": {
+      "uid": "20261228_112401_robodojo__taskdeposit_coin__ep0_67f5",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 12,
+      "steps": 300
+    },
+    "shard_b/S1_T2/hang_mugs": {
+      "uid": "20261228_111425_robodojo__taskhang_mugs__ep0_9f30",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 17,
+      "steps": 213
+    },
+    "shard_b/S1_T2/insert_key": {
+      "uid": "20261228_112806_robodojo__taskinsert_key__ep0_8c9a",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 8,
+      "steps": 231
+    },
+    "shard_b/S1_T2/stack_blocks": {
+      "uid": "20261228_112017_robodojo__taskstack_blocks__ep0_b8e9",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 11,
+      "steps": 285
+    },
+    "shard_b/S1_T3/build_tower": {
+      "uid": "20261228_115550_robodojo__taskbuild_tower__ep0_e4cc",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 17,
+      "steps": 1050
+    },
+    "shard_b/S1_T3/deposit_coin": {
+      "uid": "20261228_114825_robodojo__taskdeposit_coin__ep0_e90b",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 300
+    },
+    "shard_b/S1_T3/hang_mugs": {
+      "uid": "20261228_114125_robodojo__taskhang_mugs__ep0_237c",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 11,
+      "steps": 460
+    },
+    "shard_b/S1_T3/insert_key": {
+      "uid": "20261228_115143_robodojo__taskinsert_key__ep0_cf3f",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 300
+    },
+    "shard_b/S1_T3/stack_blocks": {
+      "uid": "20261228_114609_robodojo__taskstack_blocks__ep0_c935",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 5,
+      "steps": 240
+    },
+    "shard_b/S2_T1/build_tower": {
+      "uid": "20261228_125541_robodojo__taskbuild_tower__ep0_4eba",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 72,
+      "steps": 557
+    },
+    "shard_b/S2_T1/deposit_coin": {
+      "uid": "20261228_123026_robodojo__taskdeposit_coin__ep0_d949",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 34,
+      "steps": 300
+    },
+    "shard_b/S2_T1/hang_mugs": {
+      "uid": "20261228_120254_robodojo__taskhang_mugs__ep0_14dd",
+      "infra_crash": false,
+      "score": 40.0,
+      "budget": true,
+      "reason": "Turn budget exceeded",
+      "calls": 76,
+      "steps": 542
+    },
+    "shard_b/S2_T1/insert_key": {
+      "uid": "20261228_124006_robodojo__taskinsert_key__ep0_47fd",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 54,
+      "steps": 275
+    },
+    "shard_b/S2_T1/stack_blocks": {
+      "uid": "20261228_122324_robodojo__taskstack_blocks__ep0_134a",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 25,
+      "steps": 203
+    },
+    "shard_b/S2_T2/build_tower": {
+      "uid": "20261228_133435_robodojo__taskbuild_tower__ep0_f150",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 22,
+      "steps": 1050
+    },
+    "shard_b/S2_T2/deposit_coin": {
+      "uid": "20261228_132614_robodojo__taskdeposit_coin__ep0_4406",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 11,
+      "steps": 300
+    },
+    "shard_b/S2_T2/hang_mugs": {
+      "uid": "20261228_131621_robodojo__taskhang_mugs__ep0_1fb4",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 19,
+      "steps": 249
+    },
+    "shard_b/S2_T2/insert_key": {
+      "uid": "20261228_133035_robodojo__taskinsert_key__ep0_7aca",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 11,
+      "steps": 136
+    },
+    "shard_b/S2_T2/stack_blocks": {
+      "uid": "20261228_132309_robodojo__taskstack_blocks__ep0_566a",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 202
+    },
+    "shard_b/S2_T3/build_tower": {
+      "uid": "20261228_135943_robodojo__taskbuild_tower__ep0_5275",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 18,
+      "steps": 924
+    },
+    "shard_b/S2_T3/deposit_coin": {
+      "uid": "20261228_135248_robodojo__taskdeposit_coin__ep0_70c7",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 300
+    },
+    "shard_b/S2_T3/hang_mugs": {
+      "uid": "20261228_134351_robodojo__taskhang_mugs__ep0_6942",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 12,
+      "steps": 536
+    },
+    "shard_b/S2_T3/insert_key": {
+      "uid": "20261228_135613_robodojo__taskinsert_key__ep0_b1d2",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 7,
+      "steps": 242
+    },
+    "shard_b/S2_T3/stack_blocks": {
+      "uid": "20261228_134949_robodojo__taskstack_blocks__ep0_3cdb",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 234
+    },
+    "shard_b/S3_T1/build_tower": {
+      "uid": "20261228_145910_robodojo__taskbuild_tower__ep0_fdac",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 72,
+      "steps": 555
+    },
+    "shard_b/S3_T1/deposit_coin": {
+      "uid": "20261228_143911_robodojo__taskdeposit_coin__ep0_82da",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 35,
+      "steps": 231
+    },
+    "shard_b/S3_T1/hang_mugs": {
+      "uid": "20261228_140728_robodojo__taskhang_mugs__ep0_97c6",
+      "infra_crash": false,
+      "score": 40.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 74,
+      "steps": 570
+    },
+    "shard_b/S3_T1/insert_key": {
+      "uid": "20261228_144956_robodojo__taskinsert_key__ep0_e61e",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 29,
+      "steps": 223
+    },
+    "shard_b/S3_T1/stack_blocks": {
+      "uid": "20261228_143110_robodojo__taskstack_blocks__ep0_331e",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 26,
+      "steps": 183
+    },
+    "shard_b/S3_T2/build_tower": {
+      "uid": "20261228_153953_robodojo__taskbuild_tower__ep0_ce12",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 36,
+      "steps": 1004
+    },
+    "shard_b/S3_T2/deposit_coin": {
+      "uid": "20261228_153017_robodojo__taskdeposit_coin__ep0_75d1",
+      "infra_crash": false,
+      "score": 20.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 8,
+      "steps": 300
+    },
+    "shard_b/S3_T2/hang_mugs": {
+      "uid": "20261228_152003_robodojo__taskhang_mugs__ep0_267c",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": false,
+      "reason": "consecutive_errors",
+      "calls": 17,
+      "steps": 312
+    },
+    "shard_b/S3_T2/insert_key": {
+      "uid": "20261228_153359_robodojo__taskinsert_key__ep0_48c8",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 15,
+      "steps": 300
+    },
+    "shard_b/S3_T2/stack_blocks": {
+      "uid": "20261228_152645_robodojo__taskstack_blocks__ep0_fa59",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 9,
+      "steps": 207
+    },
+    "shard_b/S3_T3/build_tower": {
+      "uid": "20261228_161300_robodojo__taskbuild_tower__ep0_1d81",
+      "infra_crash": false,
+      "score": 10.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 22,
+      "steps": 1050
+    },
+    "shard_b/S3_T3/deposit_coin": {
+      "uid": "20261228_160537_robodojo__taskdeposit_coin__ep0_fa6c",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 7,
+      "steps": 300
+    },
+    "shard_b/S3_T3/hang_mugs": {
+      "uid": "20261228_155238_robodojo__taskhang_mugs__ep0_e19c",
+      "infra_crash": false,
+      "score": 0.0,
+      "budget": true,
+      "reason": "simulator_end",
+      "calls": 24,
+      "steps": 800
+    },
+    "shard_b/S3_T3/insert_key": {
+      "uid": "20261228_160903_robodojo__taskinsert_key__ep0_3878",
+      "infra_crash": false,
+      "score": 15.0,
+      "budget": false,
+      "reason": "stop",
+      "calls": 8,
+      "steps": 242
+    },
+    "shard_b/S3_T3/stack_blocks": {
+      "uid": "20261228_160240_robodojo__taskstack_blocks__ep0_15e9",
+      "infra_crash": false,
+      "score": 100.0,
+      "budget": false,
+      "reason": "simulator_end",
+      "calls": 6,
+      "steps": 237
+    }
+  }
+}

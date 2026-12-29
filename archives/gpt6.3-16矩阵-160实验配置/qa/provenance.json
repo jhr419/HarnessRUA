@@ -1,0 +1,5 @@
+{
+  "mac_head": "e2453da810b89a86e91edc345ed7fb5600bcb275",
+  "remote_mirror_no_git": true,
+  "source": "Mac research/v0.5 working tree. The remote is a verified file mirror without .git. The user explicitly authorized using the Mac HEAD and comparing 156 source/test files and 6 supporting files instead of running git rev-parse HEAD on this mirror."
+}

@@ -1,0 +1,1 @@
+the object currently held below the robot gripper, originally described as ${tracked_label}; the original spatial relation no longer applies. If two separate objects are lifted together return found=false and report multiple objects. TCP anchor in normalized [0,1000] image coordinates: ${anchor}. Locate the held object immediately below that anchor; answer concisely.

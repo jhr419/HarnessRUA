@@ -1,0 +1,21 @@
+task,dimension,cell,seed,layout_id,episode_uid,native_score_percent,llm_calls,tokens,control_steps,wall_clock_s,reason
+insert_tubes,Precision,S3_T1,0,0,20261227_174635_robodojo__taskinsert_tubes__ep0_35b1,0.0,56,845524,500,842.1397668720019,simulator_end
+pack_objects_into_box,Generalization,S3_T1,0,0,20261227_173035_robodojo__taskpack_objects_into_box__ep0_63e2,10.0,60,914529,479,959.0335153729975,Turn budget exceeded
+plug_in_charger,Precision,S3_T1,0,0,20261227_180037_robodojo__taskplug_in_charger__ep0_8ac0,0.0,52,782377,400,731.1678710409979,simulator_end
+push_T,Generalization,S3_T1,0,0,20261227_171338_robodojo__taskpush_T__ep0_3dad,0.0,60,904709,476,1017.9100231470002,Turn budget exceeded
+stack_bowls,Generalization,S3_T1,0,0,20261227_170424_robodojo__taskstack_bowls__ep0_325e,100.0,34,510309,355,553.3541818529993,simulator_end
+build_tower,Precision,S3_T1,0,0,20261227_175716_robodojo__taskbuild_tower__ep0_b3ed,10.0,60,911231,501,881.022629234998,Turn budget exceeded
+deposit_coin,Precision,S3_T1,0,0,20261227_173900_robodojo__taskdeposit_coin__ep0_3e37,20.0,38,572283,300,553.0543139639994,simulator_end
+hang_mugs,Generalization,S3_T1,0,0,20261227_170424_robodojo__taskhang_mugs__ep0_c6e3,15.0,60,909063,483,1111.3592013150046,Turn budget exceeded
+insert_key,Precision,S3_T1,0,0,20261227_174813_robodojo__taskinsert_key__ep0_6ef0,15.0,34,511043,300,542.9778092060005,simulator_end
+stack_blocks,Generalization,S3_T1,0,0,20261227_172256_robodojo__taskstack_blocks__ep0_d7ed,0.0,60,905088,370,964.0199773400018,Turn budget exceeded
+insert_tubes,Precision,S3_T2,0,0,20261227_182942_robodojo__taskinsert_tubes__ep0_dec1,0.0,20,299975,500,378.19759602400154,simulator_end
+pack_objects_into_box,Generalization,S3_T2,0,0,20261227_182051_robodojo__taskpack_objects_into_box__ep0_79e4,0.0,26,395711,876,530.1668327089938,consecutive_errors
+plug_in_charger,Precision,S3_T2,0,0,20261227_183600_robodojo__taskplug_in_charger__ep0_3882,0.0,10,147409,400,221.04227087899926,simulator_end
+push_T,Generalization,S3_T2,0,0,20261227_181708_robodojo__taskpush_T__ep0_cb2b,0.0,7,103742,286,223.1846945360012,simulator_end
+stack_bowls,Generalization,S3_T2,0,0,20261227_181248_robodojo__taskstack_bowls__ep0_e33e,100.0,10,148176,558,260.0945340460021,simulator_end
+build_tower,Precision,S3_T2,0,0,20261227_183242_robodojo__taskbuild_tower__ep0_f2c5,10.0,30,457090,1050,583.2049064999956,simulator_end
+deposit_coin,Precision,S3_T2,0,0,20261227_182605_robodojo__taskdeposit_coin__ep0_b69f,0.0,7,103094,300,204.20968612899742,simulator_end
+hang_mugs,Generalization,S3_T2,0,0,20261227_181157_robodojo__taskhang_mugs__ep0_1986,0.0,25,376532,800,510.09014307000325,simulator_end
+insert_key,Precision,S3_T2,0,0,20261227_182929_robodojo__taskinsert_key__ep0_93c7,0.0,8,117828,300,192.9890797360058,simulator_end
+stack_blocks,Generalization,S3_T2,0,0,20261227_182027_robodojo__taskstack_blocks__ep0_0bc8,15.0,15,224076,550,338.08263009000075,simulator_end

@@ -1,0 +1,19 @@
+{
+  "id": "20261228_194945_robodojo__taskbuild_tower__ep0_5169",
+  "cell": "S0_T0",
+  "task": "build_tower",
+  "stats": {
+    "observations": 150,
+    "rgb_files": 450,
+    "decisions": 150
+  },
+  "query_sizes": {},
+  "reject": {},
+  "transport_warnings": {},
+  "accounting": {
+    "total": 150,
+    "tokens": 2194070
+  },
+  "issues": {},
+  "event_sha256": "7254f25cadce3dac39caea05b7686ba360132ee449a0e5a8d00009ca75f15aea"
+}

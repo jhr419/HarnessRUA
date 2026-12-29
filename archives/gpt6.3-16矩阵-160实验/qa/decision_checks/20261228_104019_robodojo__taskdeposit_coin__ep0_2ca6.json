@@ -1,0 +1,34 @@
+{
+  "id": "20261228_104019_robodojo__taskdeposit_coin__ep0_2ca6",
+  "cell": "S1_T1",
+  "task": "deposit_coin",
+  "stats": {
+    "observations": 38,
+    "rgb_files": 114,
+    "decisions": 38,
+    "queries": 7,
+    "points": 24,
+    "replayed_points": 24,
+    "accepted": 22,
+    "accepted_2_views": 16,
+    "next_observations": 7,
+    "accepted_3_views": 6
+  },
+  "query_sizes": {
+    "4": 3,
+    "3": 4
+  },
+  "reject": {
+    "inconsistent_views": 2
+  },
+  "transport_warnings": {
+    "model_list_refresh_timeout": 1
+  },
+  "accounting": {
+    "total": 38,
+    "tokens": 590521,
+    "query_decision_tokens": 106591
+  },
+  "issues": {},
+  "event_sha256": "544ccb4b6eff86e31f3d95ca45cdbd2def80459e45b2fe9988e94e231a367682"
+}

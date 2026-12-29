@@ -1,0 +1,234 @@
+20261228T182559Z shard_b phase2b
+{
+  "episodes": 5,
+  "objective_success_rate": 0.0,
+  "objective_success_std": 0.0,
+  "task_sr_mean": 0.0,
+  "task_sr_std": 0.0,
+  "per_task": {
+    "robodojo__taskbuild_tower": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskdeposit_coin": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskhang_mugs": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskinsert_key": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskstack_blocks": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    }
+  },
+  "harness_completion_rate": 0.0,
+  "false_positive_rate": 0.0,
+  "judge_disagreements": 0,
+  "judge_comparisons": 0,
+  "mean_llm_calls": 125.4,
+  "mean_tool_calls": 125.4,
+  "collision_stall_rate": 0.0,
+  "recovery_trigger_rate": 0.0,
+  "mean_recovery_triggers": 0.0,
+  "recovery_success_rate": 0.0,
+  "mean_wall_clock_s": 1270.5821194284013,
+  "prompt_tokens": 9082863,
+  "completion_tokens": 24608,
+  "worker_crashes": 0,
+  "infra_crash": false,
+  "infra_crashes": 0,
+  "infra_crash_rate": 0.0,
+  "reasoning_skills_enabled": false,
+  "autonomous_tools_enabled": false,
+  "perception_mode": "obs",
+  "reasoning_effort": "medium",
+  "worker_recycles": 0,
+  "executed_jobs": 5,
+  "skipped_jobs": 0
+}
+{
+  "episodes": 5,
+  "objective_success_rate": 0.0,
+  "objective_success_std": 0.0,
+  "task_sr_mean": 0.0,
+  "task_sr_std": 0.0,
+  "per_task": {
+    "robodojo__taskbuild_tower": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskdeposit_coin": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskhang_mugs": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskinsert_key": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskstack_blocks": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    }
+  },
+  "harness_completion_rate": 0.0,
+  "false_positive_rate": 0.0,
+  "judge_disagreements": 0,
+  "judge_comparisons": 0,
+  "mean_llm_calls": 122.4,
+  "mean_tool_calls": 122.4,
+  "collision_stall_rate": 0.0,
+  "recovery_trigger_rate": 0.0,
+  "mean_recovery_triggers": 0.0,
+  "recovery_success_rate": 0.0,
+  "mean_wall_clock_s": 1142.2386710130027,
+  "prompt_tokens": 8876560,
+  "completion_tokens": 28568,
+  "worker_crashes": 0,
+  "infra_crash": false,
+  "infra_crashes": 0,
+  "infra_crash_rate": 0.0,
+  "reasoning_skills_enabled": false,
+  "autonomous_tools_enabled": false,
+  "perception_mode": "obs",
+  "reasoning_effort": "medium",
+  "worker_recycles": 0,
+  "executed_jobs": 5,
+  "skipped_jobs": 0
+}
+{
+  "episodes": 5,
+  "objective_success_rate": 0.0,
+  "objective_success_std": 0.0,
+  "task_sr_mean": 0.0,
+  "task_sr_std": 0.0,
+  "per_task": {
+    "robodojo__taskbuild_tower": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskdeposit_coin": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskhang_mugs": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskinsert_key": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskstack_blocks": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    }
+  },
+  "harness_completion_rate": 0.0,
+  "false_positive_rate": 0.0,
+  "judge_disagreements": 0,
+  "judge_comparisons": 0,
+  "mean_llm_calls": 123.0,
+  "mean_tool_calls": 123.0,
+  "collision_stall_rate": 0.0,
+  "recovery_trigger_rate": 0.0,
+  "mean_recovery_triggers": 0.0,
+  "recovery_success_rate": 0.0,
+  "mean_wall_clock_s": 1169.3161234883999,
+  "prompt_tokens": 8953785,
+  "completion_tokens": 35573,
+  "worker_crashes": 0,
+  "infra_crash": false,
+  "infra_crashes": 0,
+  "infra_crash_rate": 0.0,
+  "reasoning_skills_enabled": false,
+  "autonomous_tools_enabled": false,
+  "perception_mode": "obs",
+  "reasoning_effort": "medium",
+  "worker_recycles": 0,
+  "executed_jobs": 5,
+  "skipped_jobs": 0
+}
+{
+  "episodes": 5,
+  "objective_success_rate": 0.2,
+  "objective_success_std": 0.4,
+  "task_sr_mean": 0.2,
+  "task_sr_std": 0.4,
+  "per_task": {
+    "robodojo__taskbuild_tower": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskdeposit_coin": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskhang_mugs": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskinsert_key": {
+      "mean": 0.0,
+      "std": 0.0,
+      "episodes": 1
+    },
+    "robodojo__taskstack_blocks": {
+      "mean": 1.0,
+      "std": 0.0,
+      "episodes": 1
+    }
+  },
+  "harness_completion_rate": 0.0,
+  "false_positive_rate": 0.0,
+  "judge_disagreements": 0,
+  "judge_comparisons": 0,
+  "mean_llm_calls": 126.8,
+  "mean_tool_calls": 126.8,
+  "collision_stall_rate": 0.0,
+  "recovery_trigger_rate": 0.0,
+  "mean_recovery_triggers": 0.0,
+  "recovery_success_rate": 0.0,
+  "mean_wall_clock_s": 1290.7972072395962,
+  "prompt_tokens": 9364470,
+  "completion_tokens": 36722,
+  "worker_crashes": 0,
+  "infra_crash": false,
+  "infra_crashes": 0,
+  "infra_crash_rate": 0.0,
+  "reasoning_skills_enabled": false,
+  "autonomous_tools_enabled": false,
+  "perception_mode": "obs",
+  "reasoning_effort": "medium",
+  "worker_recycles": 0,
+  "executed_jobs": 5,
+  "skipped_jobs": 0
+}
+2026-12-29T01:12:07Z exit=0

@@ -1,0 +1,573 @@
+{
+  "name": "HarnessRUA v0.5 / 4B / GPT-6.3-Astra medium / RoboDojo",
+  "protocol": "4B",
+  "frozen_at_utc": "2026-12-28T08:27:59+00:00",
+  "git": {
+    "repository": "jhr419/HarnessRUA",
+    "development_branch": "research/v0.5",
+    "milestone_branch": "exp/gpt63-st16-160ep-locate3d-4dof",
+    "annotated_tag": "v0.5-gpt63-st16-160ep-frozen",
+    "pre_run_mac_head": "e2453da810b89a86e91edc345ed7fb5600bcb275",
+    "remote_mirror_no_git": true,
+    "verified_code_commit": "55497cde9f982e6a6f8cd1cae9b6d85f7916b79a",
+    "frozen_manifest_sha256": "bbbada66f6e3ae034ffe4ae17570670d6b02de6208b28daaa57e306a2707dd04",
+    "identity_basis": "156 files plus six supporting files, same SHA-256 on Mac and 5090"
+  },
+  "parameters": {
+    "env": "robodojo",
+    "benchmark": "robodojo",
+    "seed": 0,
+    "episodes_per_task": 1,
+    "num_workers": 1,
+    "parallel_shards": 2,
+    "gpu": "RTX 5090:0",
+    "eval_env_type": "sim",
+    "model": "gpt-6.3-astra",
+    "llm_backend": "codex-cli",
+    "reasoning_effort": "medium",
+    "llm_timeout_s": 180,
+    "max_turns_T0_T3": [
+      150,
+      60,
+      30,
+      20
+    ],
+    "timeout_s_T0_T3": [
+      2400,
+      1500,
+      1200,
+      1200
+    ],
+    "horizon": 3000,
+    "video_policy": "all",
+    "resume": true,
+    "perception_mode": "obs",
+    "views": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "proprioception": true,
+    "object_gt": false,
+    "metric_depth": false,
+    "triangulation": true,
+    "layout_id": 0,
+    "geometry_tool": "triangulate",
+    "geometry_tiers": [
+      1,
+      2,
+      3
+    ],
+    "max_queries_per_motion": 2,
+    "max_points_per_query": 4,
+    "same_capture_only": true,
+    "query_debits_motion": false,
+    "query_control_steps": 0,
+    "physical_step_refresh": true,
+    "model_calls_include_queries": true,
+    "score_feedback": false,
+    "segmentation": false,
+    "global_budget_overrides": false
+  },
+  "matrix": {
+    "benchmark": "robodojo",
+    "tasks": [
+      "stack_bowls",
+      "push_T",
+      "pack_objects_into_box",
+      "hang_mugs",
+      "stack_blocks",
+      "insert_tubes",
+      "plug_in_charger",
+      "deposit_coin",
+      "insert_key",
+      "build_tower"
+    ],
+    "dimensions": {
+      "Generalization": [
+        "stack_bowls",
+        "push_T",
+        "pack_objects_into_box",
+        "hang_mugs",
+        "stack_blocks"
+      ],
+      "Precision": [
+        "insert_tubes",
+        "plug_in_charger",
+        "deposit_coin",
+        "insert_key",
+        "build_tower"
+      ]
+    },
+    "shards": {
+      "shard_a": [
+        "stack_bowls",
+        "push_T",
+        "pack_objects_into_box",
+        "insert_tubes",
+        "plug_in_charger"
+      ],
+      "shard_b": [
+        "hang_mugs",
+        "stack_blocks",
+        "deposit_coin",
+        "insert_key",
+        "build_tower"
+      ]
+    },
+    "phases": {
+      "phase2a": {
+        "s_levels": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "t_levels": [
+          1,
+          2,
+          3
+        ],
+        "expected": 120
+      },
+      "phase2b": {
+        "s_levels": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "t_levels": [
+          0
+        ],
+        "expected": 40
+      }
+    },
+    "scaffolding_levels": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "tool_levels": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "cells": [
+      "S0_T0",
+      "S0_T1",
+      "S0_T2",
+      "S0_T3",
+      "S1_T0",
+      "S1_T1",
+      "S1_T2",
+      "S1_T3",
+      "S2_T0",
+      "S2_T1",
+      "S2_T2",
+      "S2_T3",
+      "S3_T0",
+      "S3_T1",
+      "S3_T2",
+      "S3_T3"
+    ],
+    "episodes": 160,
+    "seed": 0,
+    "layout_id": 0,
+    "episodes_per_task_per_cell": 1,
+    "parallel_shards": 2,
+    "workers_per_shard": 1
+  },
+  "tools": {
+    "T0": {
+      "actions": [
+        "step",
+        "open",
+        "close",
+        "stop"
+      ],
+      "geometry_tool": "off",
+      "max_turns": 150,
+      "timeout_s": 2400,
+      "budget_unit": "decision",
+      "top_down_4dof_macro": false
+    },
+    "T1": {
+      "actions": [
+        "pose",
+        "open",
+        "close",
+        "stop"
+      ],
+      "geometry_tool": "triangulate",
+      "max_turns": 60,
+      "timeout_s": 1500,
+      "budget_unit": "motion_attempt",
+      "top_down_4dof_macro": false
+    },
+    "T2": {
+      "actions": [
+        "grasp_at",
+        "place_at",
+        "push_along",
+        "home",
+        "stop"
+      ],
+      "geometry_tool": "triangulate",
+      "max_turns": 30,
+      "timeout_s": 1200,
+      "budget_unit": "motion_attempt",
+      "top_down_4dof_macro": true
+    },
+    "T3": {
+      "actions": [
+        "pick_place_at",
+        "push_along",
+        "home",
+        "stop"
+      ],
+      "geometry_tool": "triangulate",
+      "max_turns": 20,
+      "timeout_s": 1200,
+      "budget_unit": "motion_attempt",
+      "top_down_4dof_macro": true
+    }
+  },
+  "top_down_macros": {
+    "dof": 4,
+    "coordinates": [
+      "x_m",
+      "y_m",
+      "z_m",
+      "yaw_deg"
+    ],
+    "tiers": [
+      "T2",
+      "T3"
+    ],
+    "T2": [
+      "grasp_at",
+      "place_at"
+    ],
+    "T3": [
+      "pick_place_at"
+    ],
+    "T1": "Absolute TCP position plus xyzw orientation",
+    "T0": "Relative step by 0.02 m or 10 degrees"
+  },
+  "geometry": {
+    "name": "locate_3d",
+    "mode": "triangulate",
+    "read_only": true,
+    "enabled_tiers": [
+      "T1",
+      "T2",
+      "T3"
+    ],
+    "off_tiers": [
+      "T0"
+    ],
+    "views": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "width_px": 640,
+    "height_px": 480,
+    "min_views_per_point": 2,
+    "max_views_per_point": 3,
+    "min_points": 1,
+    "max_points": 4,
+    "max_queries_per_stationary_observation": 2,
+    "rejected_query_debits_quota": true,
+    "refresh_requires_control_steps": true,
+    "query_cost": {
+      "motion_turns": 0,
+      "control_steps": 0,
+      "llm_calls": 1
+    },
+    "quality_gate": {
+      "min_parallax_deg": 8,
+      "max_ray_gap_mm": 15,
+      "max_reprojection_residual_px": 6
+    },
+    "gt_objects": false,
+    "metric_depth": false,
+    "segmentation": false,
+    "judge_feedback": false
+  },
+  "prompt": {
+    "path": "harness/src/harness_rua/prompts/decide_matrix_robodojo.md",
+    "sha256": "3fdc53aaec49e9fdd9dc950247258451052d0f2d85b9c64cc6dfd7e5eb813a57",
+    "loader": "harness/src/harness_rua/llm/prompt_loader.py",
+    "system_prompt_hashes": {
+      "S0_T0": {
+        "original": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+        "off": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+        "triangulate": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+        "suffix": null
+      },
+      "S1_T0": {
+        "original": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+        "off": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+        "triangulate": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+        "suffix": null
+      },
+      "S2_T0": {
+        "original": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+        "off": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+        "triangulate": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+        "suffix": null
+      },
+      "S3_T0": {
+        "original": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+        "off": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+        "triangulate": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+        "suffix": null
+      },
+      "S0_T1": {
+        "original": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520",
+        "off": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520",
+        "triangulate": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S1_T1": {
+        "original": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818",
+        "off": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818",
+        "triangulate": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S2_T1": {
+        "original": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4",
+        "off": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4",
+        "triangulate": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S3_T1": {
+        "original": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c",
+        "off": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c",
+        "triangulate": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S0_T2": {
+        "original": "213acf07e57c0248069d2b62866f456315731a41111e9bcef786a9f38dc7782c",
+        "off": "213acf07e57c0248069d2b62866f456315731a41111e9bcef786a9f38dc7782c",
+        "triangulate": "373b8523e4f5effb74f4b2a67ac1c1279f5a0470e80b18747190ab500abb302e",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S1_T2": {
+        "original": "12c18292790f25815d3ccaedbfeb4c6c6ae3cdd663d95ecb2bdcb1f9acc583a1",
+        "off": "12c18292790f25815d3ccaedbfeb4c6c6ae3cdd663d95ecb2bdcb1f9acc583a1",
+        "triangulate": "b5c56459c68be99633d8b2aa576796f993d4fc232cba951300020e32ffa105cc",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S2_T2": {
+        "original": "2659c096a40208a856f3cf83e95b20feb49ecde57ab764a2c90e6e73c3ee429e",
+        "off": "2659c096a40208a856f3cf83e95b20feb49ecde57ab764a2c90e6e73c3ee429e",
+        "triangulate": "394d5a8334518317a14b5986726e740c93f59547369f190b8744bf511dc228d7",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S3_T2": {
+        "original": "c9344d1d5efab9a1f5b1317be2d42ee44fd1870af47aede9361acb6ef80ebcb3",
+        "off": "c9344d1d5efab9a1f5b1317be2d42ee44fd1870af47aede9361acb6ef80ebcb3",
+        "triangulate": "acfac56a0b3b4100de05ad05573a1c2f80a7528a5ed068187fb5e617dcb72a3e",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S0_T3": {
+        "original": "6f5dd42cb8346e058d41f7ae5c3947c97cdf5aa63b9b9d379405aaaeafda7765",
+        "off": "6f5dd42cb8346e058d41f7ae5c3947c97cdf5aa63b9b9d379405aaaeafda7765",
+        "triangulate": "b806f7e808ecf495efdb92125301465d2a63410ab49a8c99d284919a2ef73bca",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S1_T3": {
+        "original": "cd71ba2e53628e1dd118be69b5af78bba8a860044d235397d78fb2a1622fe253",
+        "off": "cd71ba2e53628e1dd118be69b5af78bba8a860044d235397d78fb2a1622fe253",
+        "triangulate": "34473d0dfea75616209bc713ee45a7812977a36274332686559b58bcaddd8bb0",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S2_T3": {
+        "original": "0f6143316a6d641152de5d1b2f872eb31e342cdb28ab390a65bcac6eebf93fc1",
+        "off": "0f6143316a6d641152de5d1b2f872eb31e342cdb28ab390a65bcac6eebf93fc1",
+        "triangulate": "0694d2a1477d47c4ca9f88a680df627cda5c3566131e834cf4cb47b21f0ed141",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      },
+      "S3_T3": {
+        "original": "7869120179b75714d43d5aca54bf247931d3421086575b6e7d9a916fb74749d4",
+        "off": "7869120179b75714d43d5aca54bf247931d3421086575b6e7d9a916fb74749d4",
+        "triangulate": "8aaa74227aad1a16f8f9ee789522df0c29ce3f85753a02166114d13a6f11c731",
+        "suffix": "cf983a06986f90585c07da48097423a03c450c1781e90ce5802ac664693d17cd"
+      }
+    },
+    "S3_main": "harness/src/harness_rua/skills/bimanual-coordination/SKILL.md",
+    "S3_children_first_sentence": [
+      "harness/src/harness_rua/skills/plan-from-release/SKILL.md",
+      "harness/src/harness_rua/skills/articulated-interaction/SKILL.md",
+      "harness/src/harness_rua/skills/constrained-placement/SKILL.md",
+      "harness/src/harness_rua/skills/obstacle-relocation/SKILL.md",
+      "harness/src/harness_rua/skills/open-and-store/SKILL.md",
+      "harness/src/harness_rua/skills/push-access/SKILL.md"
+    ],
+    "S3_other_text_included": true
+  },
+  "dependencies": {
+    "native_git": {
+      "RoboDojo": "d419d611ff7c5541be986c43e63420fa70e792c8",
+      "XPolicyLab": "4ebe9a7d3ab6574daffcbd368e47e812652b3c20",
+      "third_party/curobo": "895c6517243f8cb091c73c018c8167192d39599a"
+    },
+    "frozen_pyproject": {
+      "version": "0.4.0",
+      "requires_python": ">=3.10",
+      "declared": [
+        "mujoco>=3.1.0",
+        "numpy>=1.24",
+        "scipy>=1.11",
+        "pydantic>=2.6",
+        "pillow>=10.0",
+        "opencv-python-headless>=4.8",
+        "httpx>=0.27",
+        "openai>=1.30",
+        "pyyaml>=6.0",
+        "tqdm>=4.66"
+      ],
+      "dev": [
+        "pytest>=8.0",
+        "ruff"
+      ],
+      "source": "harness/pyproject.toml"
+    },
+    "linux_5090_prior_verification": {
+      "source_files": [
+        {
+          "path": "docs/robodojo_migration_verification.md",
+          "line": 30,
+          "sha256": "5d0e0e23848dc9ce2e530db25215c4d03cc8287304e6f395b2cf29b022297f8c"
+        },
+        {
+          "path": "outputs/robodojo_migration/qa/env-5090/provenance.txt",
+          "sha256": "850025ca98eb8f5fecedb2be9f8dca7981d89d9124a68b5273f550a2f86fd15f",
+          "excerpt": "qa/5090_environment_excerpt.txt"
+        }
+      ],
+      "scope": "Recorded during migration on the same 5090. The 4B manifest pins native repositories but does not contain a complete run-time package lock.",
+      "os": "Ubuntu 22.04.5",
+      "gpu": "RTX 5090",
+      "nvidia_driver": "580.196.07",
+      "vulkan": "1.4.312",
+      "cuda": "12.8",
+      "python": "3.11.18",
+      "packages": {
+        "torch": "2.7.0+cu128",
+        "isaacsim-kernel": "5.1.0.0",
+        "isaaclab": "0.54.3",
+        "codex-cli": "0.177.3",
+        "websockets": "15.0.1",
+        "starlette": "0.45.3"
+      },
+      "isaaclab_git_prefix": "afca7b09",
+      "historical_package_warnings": [
+        "isaacsim-kernel required websockets==12.0",
+        "isaaclab required starlette==0.49.1"
+      ]
+    },
+    "offline_regression": {
+      "linux_5090_python_major_minor": "3.10",
+      "linux_evidence": "qa/5090_pytest.log",
+      "mac_environment_at_archive": {
+        "python": "3.10.21",
+        "packages": {
+          "numpy": "1.26.4",
+          "scipy": "1.13.1",
+          "mujoco": "3.1.6",
+          "pydantic": "2.14.4",
+          "Pillow": "12.3.0",
+          "opencv-python-headless": "4.11.0.86",
+          "httpx": "0.29.0",
+          "openai": "3.74.1",
+          "pyyaml": "6.0.5",
+          "tqdm": "4.70.2",
+          "pytest": "9.2.0",
+          "ruff": "0.17.8"
+        }
+      },
+      "mac_evidence": "qa/mac_pytest.log",
+      "scope": "Mac local regression environment inspected at archive time, distinct from the 5090 simulation environment."
+    }
+  },
+  "test_gate": {
+    "decision": "GO",
+    "mac": "668 passed, 1 Linux-only skipped",
+    "5090": "669 passed",
+    "mac_5090_equal": true,
+    "prompt_check": "16 original hashes and identical suffix on 12 eligible cells",
+    "artifacts": {
+      "mac_pytest.log": "6d28724ddd2e17d3de5c289905aa8fd588a4a280a953d3ace4e1e2cb3b66a4fe",
+      "5090_pytest.log": "52fdee4bfb6822a6e269441aef4f37ccbc20d304ae9a075cd2951023be3287d9",
+      "locate3d_mainline_verification.md": "7c84da411706b028b52e607b85e7ca18123c9f26d797c1c1c8becc3344422d15",
+      "mac.sha256": "8e39304f22cdde2a1e7b153a35abc91729108389883c078b0a68de885f8889ed",
+      "5090.sha256": "8e39304f22cdde2a1e7b153a35abc91729108389883c078b0a68de885f8889ed",
+      "support.sha256": "e761357ff132b61947fb47d0bc86c4d2edbaae53604c438533fe44615c48c7c7"
+    }
+  },
+  "launch": {
+    "setup_template": "set -e\nexport PROJECT_ROOT='<PROJECT_ROOT>'\nexport NEW_RUN_ROOT='<FRESH_ABSOLUTE_RUN_DIRECTORY>'\nsource '<LOCAL_ROBODOJO_SESSION_SETUP>'\nexport ROBODOJO_PYTHON='<ROBODOJO_PYTHON_EXECUTABLE>'\nexport CODEX_HOME='<LOCAL_CODEX_PROFILE_DIRECTORY>'\nexport EVAL_ENV_TYPE=sim CUDA_VISIBLE_DEVICES=0 PYTHONDONTWRITEBYTECODE=1\nunset OPENAI_API_KEY OPENAI_BASE_URL ROBODOJO_ENABLE_METRIC_DEPTH ROBODOJO_RUN_ID RUA_ROBODOJO_JOB\ncd \"$PROJECT_ROOT\"",
+    "commands": [
+      {
+        "phase": "phase2a",
+        "shard": "shard_a",
+        "session": "gpt63-l3d-a",
+        "planned": 60,
+        "command": "\"$ROBODOJO_PYTHON\" -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --resume --robodojo-tasks stack_bowls,push_T,pack_objects_into_box,insert_tubes,plug_in_charger --output-dir \"$NEW_RUN_ROOT/shard_a\" --s-levels 0,1,2,3 --t-levels 1,2,3"
+      },
+      {
+        "phase": "phase2a",
+        "shard": "shard_b",
+        "session": "gpt63-l3d-b",
+        "planned": 60,
+        "command": "\"$ROBODOJO_PYTHON\" -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --resume --robodojo-tasks hang_mugs,stack_blocks,deposit_coin,insert_key,build_tower --output-dir \"$NEW_RUN_ROOT/shard_b\" --s-levels 0,1,2,3 --t-levels 1,2,3"
+      },
+      {
+        "phase": "phase2b",
+        "shard": "shard_a",
+        "session": "gpt63-l3d-a",
+        "planned": 20,
+        "command": "\"$ROBODOJO_PYTHON\" -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --resume --robodojo-tasks stack_bowls,push_T,pack_objects_into_box,insert_tubes,plug_in_charger --output-dir \"$NEW_RUN_ROOT/shard_a\" --s-levels 0,1,2,3 --t-levels 0"
+      },
+      {
+        "phase": "phase2b",
+        "shard": "shard_b",
+        "session": "gpt63-l3d-b",
+        "planned": 20,
+        "command": "\"$ROBODOJO_PYTHON\" -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --resume --robodojo-tasks hang_mugs,stack_blocks,deposit_coin,insert_key,build_tower --output-dir \"$NEW_RUN_ROOT/shard_b\" --s-levels 0,1,2,3 --t-levels 0"
+      }
+    ],
+    "retry_policy": "After each phase one --resume --retry-crashes per affected shard only. Never rerun completed non-infrastructure episodes.",
+    "retry_flag": "--retry-crashes",
+    "historical_retries": [
+      {
+        "phase": "phase2a",
+        "shard": "shard_a",
+        "cell": "S2_T1",
+        "task": "insert_tubes",
+        "reason": "infra_crash",
+        "attempts": 1
+      }
+    ],
+    "global_timeout_override": false,
+    "global_max_turns_override": false
+  },
+  "artifacts": {
+    "results": "../gpt6.3-16矩阵-160实验",
+    "source_files": 156,
+    "support_files": 6,
+    "native_file_count": 22,
+    "operations_files": 6,
+    "original_manifest": "FROZEN_MANIFEST.json",
+    "mac_list_sha256": "8e39304f22cdde2a1e7b153a35abc91729108389883c078b0a68de885f8889ed",
+    "support_list_sha256": "e761357ff132b61947fb47d0bc86c4d2edbaae53604c438533fe44615c48c7c7",
+    "delivery_sha256": "bc5e2b168818bff78b65f896cb138ac38f18ed409363261d1a8f395c285bab8a",
+    "stage2a_summary_sha256": "c71e12949cf70455b3f4ce38c17bd7dc1a8471258fb255205abf7680e5b27844"
+  }
+}
