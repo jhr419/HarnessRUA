@@ -10,7 +10,7 @@ from statistics import mean
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from harness_rua.cli import main as rollout
-from harness_rua.core.engine import default_turns
+from harness_rua.core.engine import ROBODOJO_TIMEOUT_S, default_turns
 from harness_rua.settings import setting
 
 
@@ -73,6 +73,9 @@ def main(argv=None):
         default="scripted",
         choices=["scripted", "api", "codex-cli", "claude-cli", "gemini-cli"],
     )
+    p.add_argument("--env", choices=("libero", "mujoco_stub", "robodojo"))
+    p.add_argument("--robodojo-tasks")
+    p.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
     p.add_argument("--benchmark", default="libero_spatial")
     p.add_argument("--task-ids", default="0")
     for key, value in (
@@ -81,7 +84,8 @@ def main(argv=None):
         ("seed", 0),
         ("max-episodes-per-worker", setting("MAX_EPISODES_PER_WORKER", "5")),
         ("max-turns", None),
-        ("timeout-s", 600),
+        ("max-completion-tokens", None),
+        ("timeout-s", None),
         ("llm-timeout-s", 120),
     ):
         p.add_argument("--" + key, type=int, default=value)
@@ -92,17 +96,26 @@ def main(argv=None):
         p.error("--retry-crashes requires --resume")
     if (
         a.max_episodes_per_worker < 0
-        or min(a.episodes_per_task, a.num_workers, a.timeout_s, a.llm_timeout_s) < 1
+        or min(a.episodes_per_task, a.num_workers, a.llm_timeout_s) < 1
+        or (a.timeout_s is not None and a.timeout_s < 1)
         or (a.max_turns is not None and a.max_turns < 1)
     ):
         p.error("Invalid worker or episode budget")
     stub = a.llm_backend == "scripted"
-    env = "mujoco_stub" if stub else "libero"
+    env = a.env or (
+        "robodojo" if a.benchmark == "robodojo" else "mujoco_stub" if stub else "libero"
+    )
+    if env == "robodojo":
+        if a.include_legacy_fsm:
+            p.error("RoboDojo supports the S/T matrix only")
+        a.benchmark = "robodojo"
+    elif a.benchmark == "robodojo" or a.robodojo_tasks:
+        p.error("Conflicting environment and RoboDojo options")
     flags = [
         "--env",
         env,
         "--perception-mode",
-        "gt",
+        "obs" if env == "robodojo" else "gt",
         "--horizon",
         "3000",
         "--video-policy",
@@ -111,7 +124,16 @@ def main(argv=None):
     for k, v in vars(a).items():
         if (
             k
-            in ("output_dir", "s_levels", "t_levels", "include_legacy_fsm", "dry_run", "max_turns")
+            in (
+                "env",
+                "output_dir",
+                "s_levels",
+                "t_levels",
+                "include_legacy_fsm",
+                "dry_run",
+                "max_turns",
+                "timeout_s",
+            )
             or v is None
             or v is False
         ):
@@ -133,7 +155,8 @@ def main(argv=None):
         cell = "legacy_S3_T3" if s is None else f"S{s}_T{t}"
         directory = a.output_dir / cell
         directory.mkdir(parents=True, exist_ok=True)
-        turns = a.max_turns or default_turns(t, s)
+        turns = a.max_turns or default_turns(t, s, robodojo=env == "robodojo")
+        timeout = a.timeout_s or (ROBODOJO_TIMEOUT_S[t] if env == "robodojo" else 600)
         args = flags + [
             "--output-dir",
             str(directory),
@@ -141,15 +164,46 @@ def main(argv=None):
             str(t),
             "--max-turns",
             str(turns),
+            "--timeout-s",
+            str(timeout),
         ]
         if s is not None:
             args += ["--scaffolding-level", str(s)]
         results = []
-        if not a.dry_run:
+        if a.dry_run and env == "robodojo" and a.geometry_tool != "off":
+            jobs = rollout(args, plan_only=True)
+            fields = (
+                "job_id",
+                "task_id",
+                "env",
+                "benchmark",
+                "seed",
+                "episode_idx",
+                "num_workers",
+                "perception_mode",
+                "scaffolding_level",
+                "tool_level",
+                "max_turns",
+                "timeout_s",
+                "horizon",
+                "llm_timeout_s",
+                "llm_backend",
+                "model",
+                "reasoning_effort",
+                "video_policy",
+            )
+            plan = [
+                {k: job[k] for k in fields} | {"geometry_tool": job.get("geometry_tool", "off")}
+                for job in jobs
+            ]
+            (directory / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        elif not a.dry_run:
             if rollout(args):
                 raise RuntimeError(cell)
             results = json.loads((directory / "summary.json").read_text())["results"]
-        rows.append(dict(cell=cell, environment=env, max_turns=turns, **metrics(results)))
+        rows.append(
+            dict(cell=cell, environment=env, max_turns=turns, timeout_s=timeout, **metrics(results))
+        )
         write(
             a.output_dir,
             rows,

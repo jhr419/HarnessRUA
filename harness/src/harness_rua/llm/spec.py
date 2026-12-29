@@ -13,7 +13,7 @@ class LLMSpec:
     reasoning_effort: str | None = None
 
 
-EFFORTS = ("low", "medium", "high", "xhigh")
+EFFORTS = ("off", "low", "medium", "high", "xhigh")
 
 
 def resolve_llm_spec(llm_backend=None, model=None, reasoning_effort=None):

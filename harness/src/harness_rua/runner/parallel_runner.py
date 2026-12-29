@@ -230,6 +230,8 @@ class ParallelRolloutRunner:
                 raise ValueError(
                     "Cannot resume a different perception mode. Use separate output directories."
                 )
+            if previous and previous.get("geometry_tool", "off") != job.get("geometry_tool", "off"):
+                raise ValueError("Cannot resume a different geometry tool. Use separate directories.")
             if (
                 previous
                 and previous.get("engine_mode")

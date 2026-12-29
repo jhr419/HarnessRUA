@@ -27,7 +27,7 @@ def clean_output():
             os.dup2(output.fileno(), 1)
 
 
-def main(argv=None):
+def main(argv=None, *, plan_only=False):
     parser = argparse.ArgumentParser(description="RUA Harness parallel rollout")
     group = parser.add_mutually_exclusive_group()
     for flag in ("--list-tasks-json", "--probe-backends-json", "--live-debug-ipc", "--check-llm"):
@@ -54,7 +54,7 @@ def main(argv=None):
         default=setting("AUTONOMOUS_TOOLS", "0") == "1",
     )
     parser.add_argument("--ipc-port", default="0")
-    parser.add_argument("--env", choices=("mujoco_stub", "libero", "all"))
+    parser.add_argument("--env", choices=("mujoco_stub", "libero", "robodojo", "all"))
     parser.add_argument(
         "--benchmark",
         choices=(
@@ -65,9 +65,12 @@ def main(argv=None):
             "libero_90",
             "libero_plus",
             "libero_pro",
+            "robodojo",
         ),
         default="libero_spatial",
     )
+    parser.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
+    parser.add_argument("--robodojo-tasks", help="Comma-separated RoboDojo task names or all")
     parser.add_argument("--task-ids", "--task-id", default="0", help="Comma separated task IDs")
     parser.add_argument("--episodes-per-task", type=int, default=1)
     parser.add_argument("--num-workers", type=int, default=1)
@@ -78,7 +81,7 @@ def main(argv=None):
     parser.add_argument("--model")
     parser.add_argument("--foresight", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--dynamic-review", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--reasoning-effort", choices=("low", "medium", "high", "xhigh"))
+    parser.add_argument("--reasoning-effort", choices=("off", "low", "medium", "high", "xhigh"))
     parser.add_argument(
         "--llm-backend",
         default=setting("LLM_BACKEND", "auto"),
@@ -118,12 +121,47 @@ def main(argv=None):
         help="Retention policy (default: all)",
     )
     args = parser.parse_args(argv)
+    robo = args.env == "robodojo" or args.benchmark == "robodojo"
+    if robo:
+        import re
+
+        if args.env not in (None, "robodojo") or args.jobs_file or args.live_debug_ipc:
+            parser.error("Use direct rollout for RoboDojo")
+        args.env = args.benchmark = "robodojo"
+        args.perception_mode = "obs"
+        if args.scaffolding_level is None:
+            args.scaffolding_level = 3
+        names = [v.strip() for v in (args.robodojo_tasks or "general_pickup").split(",")]
+        if names == ["all"]:
+            if not os.environ.get("ROBODOJO_ROOT"):
+                parser.error("RoboDojo task discovery requires ROBODOJO_ROOT")
+            folder = Path(os.environ["ROBODOJO_ROOT"]) / "task/RoboDojo"
+            names = sorted(
+                p.stem
+                for p in (folder / "config").glob("[A-Za-z]*.yml")
+                if (folder / "tasks" / (p.stem + ".py")).is_file()
+            )
+            if not names:
+                parser.error("No RoboDojo task configs with matching implementations")
+        if len(set(names)) != len(names) or any(
+            not re.fullmatch("[A-Za-z][A-Za-z0-9_]*", name) for name in names
+        ):
+            parser.error("Expected distinct RoboDojo task names")
+        if os.environ.get("EVAL_ENV_TYPE") == "debug" and args.llm_backend == "auto":
+            args.llm_backend = "scripted"
+    elif args.robodojo_tasks:
+        parser.error("--robodojo-tasks requires RoboDojo")
+    if not robo or args.tool_level == 0 or args.geometry_tool == "off":
+        del args.geometry_tool  # Preserve the original job schema when no tool is available.
     if args.max_episodes_per_worker < 0:
         parser.error("--max-episodes-per-worker must be nonnegative")
-    if args.max_turns is None:
-        from harness_rua.core.engine import default_turns
+    if args.max_turns is None or (robo and args.timeout_s is None):
+        from harness_rua.core.engine import ROBODOJO_TIMEOUT_S, default_turns
 
-        args.max_turns = default_turns(args.tool_level, args.scaffolding_level)
+        if args.max_turns is None:
+            args.max_turns = default_turns(args.tool_level, args.scaffolding_level, robodojo=robo)
+        if robo and args.timeout_s is None:
+            args.timeout_s = ROBODOJO_TIMEOUT_S[args.tool_level]
     if (args.tool_level != 3 or args.scaffolding_level is not None) and (
         args.jobs_file or args.progress_file or args.progress_jsonl
     ):
@@ -182,7 +220,7 @@ def main(argv=None):
         parser.error("Invalid HARNESS_RUA_PERCEPTION_MODE")
     from harness_rua.llm.spec import resolve_llm_spec
 
-    if args.env == "libero" and args.llm_backend == "auto" and not args.model:
+    if args.env in ("robodojo", "libero") and args.llm_backend == "auto" and not args.model:
         args.llm_backend = "codex-cli"
         args.model = "gpt-6.3-astra"
         args.reasoning_effort = args.reasoning_effort or setting("REASONING_EFFORT", "high")
@@ -238,7 +276,17 @@ def main(argv=None):
         parser.error("API backend requires --model or MODEL_NAME")
     if args.env == "libero" and args.llm_backend == "scripted":
         parser.error("LIBERO requires a real multimodal backend")
-    suite = args.benchmark if args.env == "libero" else "mujoco_stub"
+    runner_options = {}
+    if robo:
+        from harness_rua.runner.robodojo import run_robodojo_episode
+
+        if (args.llm_backend == "scripted") != (os.environ.get("EVAL_ENV_TYPE") == "debug"):
+            parser.error("RoboDojo scripted runs require EVAL_ENV_TYPE=debug and vice versa")
+        if not plan_only and not os.environ.get("ROBODOJO_ROOT"):
+            parser.error("Set ROBODOJO_ROOT to the official checkout with HarnessRUA_ST linked")
+        task_ids = names
+        runner_options["episode_fn"] = run_robodojo_episode
+    suite = args.benchmark if args.env in ("libero", "robodojo") else "mujoco_stub"
     jobs = []
     for task_id in task_ids:
         for episode in range(args.episodes_per_task):
@@ -250,7 +298,11 @@ def main(argv=None):
                 seed=args.seed + episode,
                 benchmark=suite,
             )
+            if robo:
+                job["worker_grace_s"] = 300  # Isaac Sim startup and MP4 finalization
             jobs.append(job)
+    if plan_only:
+        return jobs
     if args.live_debug_ipc:
         if len(jobs) != 1 or args.num_workers != 1:
             parser.error("Live IPC requires one episode and one worker")
@@ -270,6 +322,7 @@ def main(argv=None):
         args.resume,
         retry_crashes=args.retry_crashes,
         max_episodes_per_worker=args.max_episodes_per_worker,
+        **runner_options,
     ).run(jobs)
     print(json.dumps({k: v for k, v in summary.items() if k != "results"}, indent=2))
     return 0

@@ -10,7 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +34,41 @@ EXECUTION_MODE = render("execution")
 
 class CLIInfrastructureError(RuntimeError):
     infra_crash = True
+
+
+_reaper_lock = threading.Lock()
+_reaper_users = 0
+_reaper_was_enabled = False
+
+
+@contextmanager
+def _cli_subreaper():
+    """Keep adoption active through CLI group cleanup, not later unrelated jobs."""
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    import ctypes
+
+    global _reaper_users, _reaper_was_enabled
+    # Linux applies this flag to the whole process. Overlapping calls share it.
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    set_reaper, get_reaper = 36, 37
+    with _reaper_lock:
+        if not _reaper_users:
+            previous = ctypes.c_int()
+            if prctl(get_reaper, ctypes.byref(previous), 0, 0, 0):
+                raise CLIInfrastructureError("Cannot query child subreaper")
+            _reaper_was_enabled = bool(previous.value)
+            if not _reaper_was_enabled and prctl(set_reaper, 1, 0, 0, 0):
+                raise CLIInfrastructureError("Cannot enable child subreaper for CLI process cleanup")
+        _reaper_users += 1
+    try:
+        yield
+    finally:
+        with _reaper_lock:
+            _reaper_users -= 1
+            if not _reaper_users and not _reaper_was_enabled and prctl(set_reaper, 0, 0, 0, 0):
+                raise CLIInfrastructureError("Cannot restore child subreaper after CLI cleanup")
 
 
 def find_binary(backend, override=None):
@@ -126,8 +163,9 @@ def _sandbox(command, scratch):
             "--bind",
             str(scratch),
             str(scratch),
-            "--ro-bind",
-            str(empty),
+            # bwrap must create the nested NVM and project mountpoints before
+            # sealing the private, empty home. The host home stays hidden.
+            "--tmpfs",
             str(home),
         ]
         runtime = next((p for p in exe.parents if p.name == "node_modules"), exe.parent.parent)
@@ -146,6 +184,8 @@ def _sandbox(command, scratch):
             "--ro-bind",
             str(empty),
             str(project),
+            "--remount-ro",
+            str(home),
             "--dev",
             "/dev",
             "--proc",
@@ -450,15 +490,17 @@ class CLIClient:
             print(redact(err[stderr_cursor:].decode("utf8", "replace")), file=sys.stderr)
         return out.decode("utf8", "replace"), err.decode("utf8", "replace")
 
+    def _trace(self, stdout, stderr, code, scratch, purpose):
+        codex = self.backend == "codex-cli"
+        decision = None
+        if codex and code == 0 and purpose.startswith("decide_") and "models cache: EOF" in stderr:
+            # Check the actual reply selected by this backend (including -o).
+            decision, _ = self._parse_output(stdout, scratch)
+        return diagnostics(stdout, stderr, codex, exit_code=code, decision_text=decision)
+
+    @_cli_subreaper()
     def _run(self, command, payload, scratch, env):
         deadline = time.monotonic() + self._budget()
-        if sys.platform.startswith("linux"):
-            import ctypes
-
-            if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
-                raise CLIInfrastructureError(
-                    "Cannot enable child subreaper for CLI process cleanup"
-                )
         proc = subprocess.Popen(
             _sandbox(command, scratch),
             cwd=scratch,
@@ -488,7 +530,9 @@ class CLIClient:
                 raise
             finally:
                 self._pending_stream = None
-            trace = diagnostics(stdout, stderr, self.backend == "codex-cli")
+            trace = self._trace(
+                stdout, stderr, proc.returncode, scratch, env["HARNESS_RUA_PURPOSE"]
+            )
             # A later action or output file cannot clear a transport failure.
             if proc.returncode or trace["stdout_error"] or trace["stderr_error"]:
                 kind = failure_kind(trace)
@@ -534,6 +578,8 @@ class CLIClient:
                 "mcp_servers={}",
                 "-c",
                 "project_doc_max_bytes=0",
+                "-c",
+                "suppress_unstable_features_warning=true",
                 "--enable",
                 "skip_host_skill_discovery",
                 "--disable",
@@ -785,7 +831,7 @@ class CLIClient:
                     finally:
                         self._request_deadline = None
                     raw.update(
-                        exit_code=code, **diagnostics(stdout, stderr, self.backend == "codex-cli")
+                        exit_code=code, **self._trace(stdout, stderr, code, scratch, purpose)
                     )
                     if self.backend == "codex-cli":
                         raw.update(summary_mode=self.summary_mode, **public_metadata(stdout))

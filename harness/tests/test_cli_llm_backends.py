@@ -179,6 +179,37 @@ def test_format_retry_and_secret_redaction(tmp_path, monkeypatch, cli_stub):
         logger.close()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux process adoption")
+def test_cli_subreaper_restores_process_flag(cli_stub):
+    import ctypes
+
+    from harness_rua.llm.cli_backends import _cli_subreaper
+
+    prctl = ctypes.CDLL(None).prctl
+
+    def enabled():
+        flag = ctypes.c_int()
+        assert prctl(37, ctypes.byref(flag), 0, 0, 0) == 0
+        return flag.value
+
+    original = enabled()
+    try:
+        for initial in (0, 1):
+            assert prctl(36, initial, 0, 0, 0) == 0
+            client = CodexCLIClient(binary=str(cli_stub), timeout=5)
+            assert client.complete(messages())["ok"]
+            assert enabled() == initial
+            with pytest.raises(RuntimeError, match="test failure"):
+                with _cli_subreaper():
+                    with _cli_subreaper():
+                        assert enabled() == 1
+                    assert enabled() == 1
+                    raise RuntimeError("test failure")
+            assert enabled() == initial
+    finally:
+        assert prctl(36, original, 0, 0, 0) == 0
+
+
 def test_process_group_timeout_and_cancel(monkeypatch, cli_stub, tmp_path):
     monkeypatch.setenv("FAKE_SLEEP", "1")
     monkeypatch.setenv("PID_FILE", str(tmp_path / "child.pid"))
@@ -323,6 +354,25 @@ def test_os_sandbox_denies_repository_reads_and_outside_writes(tmp_path):
     ]
     result = subprocess.run(_sandbox(command, scratch), cwd=scratch, capture_output=True)
     assert result.returncode == 0 and (scratch / "ok").read_text() == "yes", result.stderr
+
+
+def test_linux_cli_mounts_nested_runtime_before_sealing_home(tmp_path, monkeypatch):
+    from harness_rua.llm import cli_backends
+
+    home = tmp_path.resolve() / "home"
+    project = home / "HarnessRUA-v05/harness"
+    node = home / ".nvm/versions/node/v24"
+    cli = node / "lib/node_modules/@openai/codex/bin/codex.js"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(cli_backends, "__file__", str(project / "src/harness_rua/llm/cli_backends.py"))
+    monkeypatch.setattr(cli_backends.shutil, "which", lambda name: str(node / "bin" / name))
+    argv = cli_backends._sandbox([str(cli), "--version"], tmp_path.resolve())
+    start, seal = argv.index("--tmpfs"), argv.index("--remount-ro")
+    assert argv[start + 1] == argv[seal + 1] == str(home)
+    assert start < argv.index(str(node)) < argv.index(str(project)) < seal < argv.index("--dev")
+    assert argv[argv.index(str(node)) - 1] == "--ro-bind"
+    assert argv[argv.index(str(project)) - 2] == "--ro-bind"
 
 
 def test_gemini_usage_sums_models_and_thoughts():

@@ -1,5 +1,6 @@
 import json
 import time
+from itertools import count
 from pathlib import Path
 
 import yaml
@@ -11,6 +12,7 @@ from harness_rua.core.event_log import (
     ExceptionEscalationEvent,
     StateEnterEvent,
 )
+from harness_rua.core.geometry_solver import SCHEMA_ERRORS, LocateError, locate_3d, query_points
 from harness_rua.core.goals import RELATIVE, check_prior, relative_region
 from harness_rua.core.release import disengage
 from harness_rua.core.types import CancelToken
@@ -42,7 +44,12 @@ class WorkflowSpec(BaseModel):
     exceptions: list[ExceptionSpec] = Field(default_factory=list)
 
 
-def default_turns(tool_level, scaffolding_level):
+ROBODOJO_TIMEOUT_S = (2400, 1500, 1200, 1200)
+
+
+def default_turns(tool_level, scaffolding_level, *, robodojo=False):
+    if robodojo:
+        return (150, 60, 30, 20)[tool_level]
     return 80 if tool_level == 3 and scaffolding_level is None else (150, 60, 20, 10)[tool_level]
 
 
@@ -66,6 +73,7 @@ class HarnessEngine:
         autonomous_tools_enabled=False,
         tool_level: int = 3,
         scaffolding_level: int | None = None,
+        geometry_tool: str = "off",
     ):
         if config_path is None:
             config_path = Path(__file__).parents[1] / "configs/tasks/pick_place_mvp.yaml"
@@ -96,26 +104,54 @@ class HarnessEngine:
             type(scaffolding_level) is not int or not 0 <= scaffolding_level <= 3
         ):
             raise ValueError("Invalid scaffolding_level")
+        self.adapter_actions = getattr(adapter, "decide_actions", None)
+        if self.adapter_actions and scaffolding_level is None:
+            scaffolding_level = 3
         self.use_decide = scaffolding_level is not None or tool_level < 3
         self.scaffolding_level = (
             3 if scaffolding_level is None and self.use_decide else scaffolding_level
         )
         self.max_turns = (
-            max_turns if max_turns is not None else default_turns(tool_level, scaffolding_level)
+            max_turns
+            if max_turns is not None
+            else default_turns(
+                tool_level,
+                scaffolding_level,
+                robodojo=getattr(adapter, "decide_prefix", None) == "decide_robodojo",
+            )
         )
+        if geometry_tool not in ("off", "triangulate"):
+            raise ValueError("Invalid geometry_tool")
+        self.geometry_enabled = (
+            geometry_tool == "triangulate"
+            and getattr(adapter, "decide_prefix", None) == "decide_robodojo"
+            and tool_level in (1, 2, 3)
+        )
+        if self.geometry_enabled:
+            if self.core.gt is not None or getattr(adapter, "depth", None) is not None:
+                raise ValueError("locate_3d requires RGB-only observations")
+            self.max_motion_turns = self.max_turns
+            self.max_queries_per_motion = 2
+            self.motion_turns = self.queries_since_motion = 0
+            self.geometry_queries = self.geometry_points_passed = self.geometry_points_rejected = 0
         if self.use_decide:
             self.decide_history = []
             self.consecutive_errors = 0
-            if self.core.gt is None:
+            if self.core.gt is None and not self.adapter_actions:
                 raise ValueError("DECIDE requires GT perception")
             self.state_id = self.dispatcher.state_id = "DECIDE"
             self.last_receipt = None
             self.action_arity = (
-                dict(step=2, open=0, close=0),
-                dict(pose=7, open=0, close=0),
-                dict(pick=1, place=1),
-                dict(pick_place=2),
+                self.adapter_actions
+                or (
+                    dict(step=2, open=0, close=0),
+                    dict(pose=7, open=0, close=0),
+                    dict(pick=1, place=1),
+                    dict(pick_place=2),
+                )
             )[tool_level] | {"stop": 0}
+            if self.geometry_enabled:
+                self.action_arity["locate_3d"] = 1
             self.dispatcher.allowed_tools = tuple(self.action_arity)
         self.target_ref, self.dest_ref, self.plan_id = None, None, None
         self.step_index = 0
@@ -868,13 +904,52 @@ class HarnessEngine:
             if pick and self.held_object_id is None:
                 self.world.grasp_offsets_tcp.pop(key, None)
 
+    def _query_geometry(self, obs, points, synchronized):
+        """Admit at most two reads of this exposure. Never invoke the actuator."""
+        if self.queries_since_motion >= self.max_queries_per_motion:
+            raise ToolError("LOCATE_QUERY_LIMIT", "Execute a physical action or stop")
+        self.queries_since_motion += 1
+        self.geometry_queries += 1
+        self.dispatcher.total_calls += 1
+        seq = obs["obs_seq"]
+        try:
+            names, single = query_points(points)
+        except LocateError as exc:
+            raise ToolError("EXC_INVALID_ARGS", exc.code) from exc
+        try:
+            if not synchronized or self.adapter._step_count != seq:
+                raise LocateError("stale_observation")
+            views = self.adapter.calibrated_views(obs["arms"], seq)
+            location = locate_3d(views, points, obs_seq=seq)
+        except LocateError as exc:
+            rejected = dict(status="rejected", code=exc.code)
+            location = dict(capture_id=str(seq), obs_seq=seq)
+            location.update(rejected if single else {"points": dict.fromkeys(names, rejected)})
+        results = {"0": location} if single else location["points"]
+        successes = {k: v for k, v in results.items() if v["status"] == "accepted"}
+        self.geometry_points_passed += len(successes)
+        self.geometry_points_rejected += len(results) - len(successes)
+        summary = {}
+        if successes:
+            summary = dict(capture_id=str(seq), obs_seq=seq)
+            if single:
+                summary.update(frame_id=location["frame_id"], xyz_m=location["xyz_m"])
+            else:
+                summary["points"] = {
+                    k: dict(frame_id=v["frame_id"], xyz_m=v["xyz_m"]) for k, v in successes.items()
+                }
+        codes = [v["code"] for v in results.values() if v["status"] == "rejected"]
+        return location, summary, codes
+
     def _decide(self):
         from harness_rua.llm.client import image_part
 
         core, arm = self.core, self.primary_arm_id
-        scene = core.gt.scene()
+        scene = core.gt.scene() if core.gt else {}
 
         def measured():
+            if self.adapter_actions:
+                return self.adapter.measured_state()
             state = self.adapter.get_arm_state(arm)
             result = dict(
                 tcp_pose_world=state.tcp_pose_world.model_dump(mode="json"),
@@ -884,30 +959,39 @@ class HarnessEngine:
                 result["held_object_id"] = self.held_object_id
             return result
 
+        start = getattr(self.adapter, "_step_count", 0)
         obs = dict(
             instruction=self.world.instruction,
             previous=self.last_receipt,
             recent_history=self.decide_history,
             **measured(),
-            objects={
-                k: dict(xyz=v["pose_world"].xyz, size_xyz=v["size_xyz"]) for k, v in scene.items()
-            },
         )
+        if self.geometry_enabled:
+            obs.update(
+                obs_seq=start,
+                queries_remaining=self.max_queries_per_motion - self.queries_since_motion,
+                motion_turns_remaining=self.max_motion_turns - self.motion_turns,
+            )
+        if core.gt:
+            obs["objects"] = {
+                k: dict(xyz=v["pose_world"].xyz, size_xyz=v["size_xyz"]) for k, v in scene.items()
+            }
         self.logger.append(StateEnterEvent(state_id="DECIDE", snapshot=obs))
         if self.live:
             self.live.gate("state")
-        rgb = self.adapter.get_camera_frame("agentview").rgb
+        cameras = self.adapter.profile.camera_ids
+        first = self.adapter.get_camera_frame(cameras[0])
         if self.frame_callback:
-            self.frame_callback("DECIDE", rgb)
-        content = [
-            dict(type="text", text=json.dumps(obs)),
-            image_part(rgb),
-            image_part(self.adapter.get_camera_frame(self.adapter.profile.camera_ids[1]).rgb),
-        ]
-        purpose = f"decide_s{self.scaffolding_level}_t{self.tool_level}"
+            self.frame_callback("DECIDE", first.rgb)
+        frames = [first, *(self.adapter.get_camera_frame(cam) for cam in cameras[1:])]
+        content = [dict(type="text", text=json.dumps(obs)), *(image_part(f.rgb) for f in frames)]
+        prefix = self.adapter.decide_prefix if self.adapter_actions else "decide"
+        purpose = f"{prefix}_s{self.scaffolding_level}_t{self.tool_level}"
+        if self.geometry_enabled:
+            purpose += "_triangulate"
         thought = ""
-        start = getattr(self.adapter, "_step_count", 0)
         action, args = "invalid", []
+        location = summary = None
         core.gate.refresh()
         try:
             try:
@@ -928,12 +1012,33 @@ class HarnessEngine:
                 or self.action_arity.get(action) != len(args)
             ):
                 raise ToolError("EXC_INVALID_ARGS")
-            if action == "stop":
+            outcome = dict(status="success")
+            if action == "locate_3d":
+                location, summary, codes = self._query_geometry(
+                    obs, args[0], all(f.timestamp == start for f in frames)
+                )
+                if SCHEMA_ERRORS.intersection(codes):
+                    raise ToolError("EXC_INVALID_ARGS", "Malformed point or camera specification")
+                if codes:
+                    outcome = dict(
+                        status="partial" if summary else "rejected",
+                        code="LOCATE_" + codes[0].upper(),
+                    )
+            elif action == "stop":
                 self.reason = "stop"
             else:
                 core.gate.tool = dict(name=action, arguments={"args": args})
                 self.dispatcher.total_calls += 1
-                if action in ("open", "close"):
+                if self.adapter_actions:
+                    if args[0] not in self.adapter.profile.arm_ids:
+                        raise ToolError("EXC_INVALID_ARGS")
+                    self.primary_arm_id = args[0]
+                    if self.geometry_enabled:
+                        self.motion_turns += 1
+                    self.adapter.execute_decision(action, args, core.command)
+                    if self.adapter.episode_terminated:
+                        self.reason = "simulator_end"
+                elif action in ("open", "close"):
                     core.exec_gripper(arm, action)
                 elif action == "pose":
                     core.exec_pose(arm, *args)
@@ -953,8 +1058,8 @@ class HarnessEngine:
                     self._transfer("place", dst, scene)
                 else:
                     self._transfer(action, args[0], scene)
-            outcome = dict(status="success")
-            self.consecutive_errors = 0
+            if outcome["status"] == "success":
+                self.consecutive_errors = 0
         except Exception as exc:
             outcome = dict(
                 status="error", code=getattr(exc, "code", type(exc).__name__), message=str(exc)
@@ -973,6 +1078,20 @@ class HarnessEngine:
                 self.reason = "consecutive_errors"
         finally:
             core.gate.tool = {}
+            if (
+                self.adapter_actions
+                and isinstance(args, list)
+                and args
+                and args[0] in self.adapter.profile.arm_ids
+            ):
+                arm_id = args[0]
+                if self.adapter.truncated_by_sim_end:
+                    self.reason = "simulator_end"
+                    outcome.update(status="blocked", code="SIMULATOR_END", truncated_by_sim_end=True)
+                outcome.update(
+                    last_completed_stage=self.adapter.last_completed_stage[arm_id],
+                    may_be_holding=self.adapter.may_be_holding[arm_id],
+                )
             self.last_receipt = dict(
                 action=action,
                 args=args,
@@ -980,6 +1099,15 @@ class HarnessEngine:
                 **measured(),
                 control_steps=getattr(self.adapter, "_step_count", 0) - start,
             )
+            if self.geometry_enabled:
+                if action != "locate_3d" and self.last_receipt["control_steps"] > 0:
+                    self.queries_since_motion = 0
+                remaining = self.max_queries_per_motion - self.queries_since_motion
+                self.last_receipt["queries_remaining"] = remaining
+                if not remaining:
+                    self.last_receipt["next_required"] = "physical action or stop"
+                if location is not None:
+                    self.last_receipt["location"] = location
             self.decide_history.append(
                 dict(
                     turn=self.turn,
@@ -989,6 +1117,8 @@ class HarnessEngine:
                     code=outcome.get("code"),
                 )
             )
+            if summary:
+                self.decide_history[-1]["location"] = summary
             del self.decide_history[:-10]
             planning.decision(
                 self,
@@ -1000,15 +1130,19 @@ class HarnessEngine:
                 llm_calls=self.llm.calls,
                 reason=self.reason,
             )
-        return self.reason in ("stop", "consecutive_errors")
+        return self.reason in ("stop", "consecutive_errors", "simulator_end")
 
     def run(self):
-        for self.turn in range(1, self.max_turns + 1):
-            if self.turn + self.extra_rounds > self.max_turns:
+        turns = count(1) if self.geometry_enabled else range(1, self.max_turns + 1)
+        for self.turn in turns:
+            if not self.geometry_enabled and self.turn + self.extra_rounds > self.max_turns:
                 self.reason = "Turn budget exceeded"
                 self.state_id = "SAFE_STOP"
                 break
             if getattr(self.adapter, "episode_terminated", False):
+                if self.adapter_actions:
+                    self.reason = "simulator_end"
+                    break
                 self.reason = "EXC_EPISODE_TERMINATED: Simulator episode horizon reached"
                 self.state_id = "SAFE_STOP"
                 break
@@ -1042,6 +1176,10 @@ class HarnessEngine:
             try:
                 if self.use_decide:
                     if self._decide():
+                        break
+                    if self.geometry_enabled and self.motion_turns >= self.max_motion_turns:
+                        self.reason = "Turn budget exceeded"
+                        self.state_id = "SAFE_STOP"
                         break
                     continue
                 next_state = self._execute()
@@ -1093,7 +1231,19 @@ class HarnessEngine:
             self.logger.append(
                 StateEnterEvent(state_id="SAFE_STOP", snapshot={"reason": self.reason})
             )
+        geometry = {}
+        if self.geometry_enabled:
+            geometry = dict(
+                geometry_tool="triangulate",
+                max_queries_per_motion=self.max_queries_per_motion,
+                max_motion_turns=self.max_motion_turns,
+                motion_turns=self.motion_turns,
+                geometry_queries=self.geometry_queries,
+                geometry_points_passed=self.geometry_points_passed,
+                geometry_points_rejected=self.geometry_points_rejected,
+            )
         return {
+            **geometry,
             "extra_decision_rounds": self.extra_rounds,
             "autonomous_tools_enabled": self.autonomous_tools_enabled,
             "reasoning_skills_enabled": self.experience is not None,
@@ -1111,7 +1261,10 @@ class HarnessEngine:
                 self.use_decide
                 and (
                     self.reason == "Turn budget exceeded"
-                    or getattr(self.adapter, "episode_terminated", False)
+                    or (
+                        getattr(self.adapter, "episode_terminated", False)
+                        and (not self.adapter_actions or self.adapter.remaining_steps <= 0)
+                    )
                 )
             ),
         }

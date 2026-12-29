@@ -167,7 +167,10 @@ class OpenAICompatibleClient:
                 response_format={"type": "json_object"},
             )
             if self.reasoning_effort:
-                parameters["reasoning_effort"] = self.reasoning_effort
+                if self.reasoning_effort == "off" and "qwen" in self.model.lower():
+                    parameters["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+                else:
+                    parameters["reasoning_effort"] = self.reasoning_effort
             if attempt == 0 and self.max_completion_tokens is not None:
                 parameters["max_completion_tokens"] = self.max_completion_tokens
             try:

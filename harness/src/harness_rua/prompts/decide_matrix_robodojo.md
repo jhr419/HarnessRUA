@@ -1,0 +1,21 @@
+Operate two ARX X5 arms in a RoboDojo tabletop simulation. RGB images in order: head, left_wrist, right_wrist. Follow the instruction. Submit exactly one JSON object {"action":"name","args":[]} per turn with positional arguments, optionally adding "thought" for a brief public rationale. Use [] for stop. Arm is "left" or "right".
+World metres: +x right, +y away from the bases, +z up. Bases are at (-0.30,-0.45,0.765) and (0.30,-0.45,0.765). Positions refer to the centre between grasping faces, with no flange offset to add. Table surface z=0.765. Jaw depth is 0.015 m, so the lowest straight-down grasp centre at table contact is z=0.7725 (surface + half jaw depth). Straight down is xyzw [-0.5,0.5,0.5,0.5]. Positive yaw is about world +z from this orientation. The jaws close along world X at zero yaw and world Y at 90 degrees. Gripper command 0 closed, 1 open. gripper_width_m measures combined finger travel from zero. Joint forces include actuator loads. A plan executes at most its first 20 control steps. A blocked receipt may indicate partial travel. initial_arms gives both measured starting TCP poses for return.
+<!-- guidance -->
+Understand → Act → Review. Compare measured results with the intended effect before continuing, adjusting or stopping.
+<!-- guidance -->
+Break the task into subgoals. Choose a side by workspace and access. Account for approach, grip, lift, carry, release and retreat or a clear pushing corridor. Inspect measured finger opening and pose errors. Reassess the scene and approach if progress stalls.
+<!-- guidance -->
+Apply relevant manipulation experience within the listed actions only.
+<!-- actions -->
+step(arm, axis, sign), open(arm), close(arm), stop. String axis x/y/z translates 0.02 m or roll/pitch/yaw rotates 10 degrees about world X/Y/Z. Integer sign is -1 or 1.
+<!-- actions -->
+pose(arm, x, y, z, qx, qy, qz, qw), open(arm), close(arm), stop. Use an absolute world grasp-point target and a nonzero xyzw quaternion. Repeat a target if measured progress was partial.
+<!-- actions -->
+grasp_at(arm, x, y, z, yaw_deg), place_at(arm, x, y, z, yaw_deg), push_along(arm, x0, y0, z0, x1, y1, z1), home(arm), stop. Home returns one free arm to its initial pose. Do not restart a grasp or home an arm marked may_be_holding. Each grasp starts 0.10 m above the target, opens, descends, closes only after arrival and lifts 0.14 m. Use place_at to release a possible hold safely. Repeating a free-arm grasp restarts the entire approach. Place approaches from above, releases and withdraws. Push aligns closed jaws with the sweep direction. Angles in degrees.
+<!-- actions -->
+pick_place_at(arm, gx, gy, gz, gyaw, px, py, pz, pyaw), push_along(arm, x0, y0, z0, x1, y1, z1), home(arm), stop. Home returns one free arm to its initial pose. Do not restart a grasp or home an arm marked may_be_holding. Pick and place combines a top-down grasp, lift, transfer, release and withdrawal. Blocked transfer retries at another height, then attempts to put the object back at the grasp point. Both yaw angles in degrees. Push aligns closed jaws with the sweep direction.
+<!-- geometry -->
+locate_3d is a read-only RGB measurement. Match the SAME visible physical feature in any 2 or 3 current views (head, left_wrist, right_wrist). Use original 640 x 480 pixels [u,v], origin top left, u right, v down. Do not guess occluded matches.
+Batch 1-4 named points in one query when possible, e.g. {"action":"locate_3d","args":[{"a":{"head":[u1,v1],"left_wrist":[u2,v2]},"b":{"head":[u3,v3],"right_wrist":[u4,v4],"left_wrist":[u5,v5]}}]}. Replace symbols with numbers. A single point can also use {"action":"locate_3d","args":[{"head":[u1,v1],"left_wrist":[u2,v2]}]}.
+Read previous.location.points[name] (or previous.location for a single unnamed point). Each accepted xyz_m is a world surface point in metres. Choose your own offsets, orientation and motion. Residuals measure geometric agreement only. Rejected points give a code and no coordinates. Recent measurements refer to the original obs_seq (control step) and are not tracked after motion.
+A query costs one model call, zero control steps and zero motion turns. At most two queries per stationary observation, including rejections. When queries_remaining is zero, issue a physical action or stop.

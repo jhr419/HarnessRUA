@@ -270,6 +270,10 @@ class ActionGate:
                             status = (
                                 "stopped"
                                 if e.token.is_cancelled or code in ("PREEMPTED", "ESTOP")
+                                else "blocked"
+                                if code == "TIMEOUT"
+                                and getattr(e, "use_decide", False)
+                                and (e.tool_level <= 1 or getattr(e, "adapter_actions", None))
                                 else "unknown"
                                 if code in ("TIMEOUT", "ERROR")
                                 else "executed"
@@ -278,6 +282,7 @@ class ActionGate:
                             )
                             if (
                                 op == "follow_waypoints"
+                                and not getattr(e, "adapter_actions", None)
                                 and code in ("COLLISION", "TIMEOUT")
                                 and not e.token.is_cancelled
                             ):

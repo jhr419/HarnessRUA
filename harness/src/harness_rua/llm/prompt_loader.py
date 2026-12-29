@@ -29,13 +29,32 @@ def task_guidance(name):
     return template(name).template.partition("<!-- task-family -->")[2].strip()
 
 
-def system_for(purpose):
-    match = re.fullmatch(r"decide_(?:s([0-3])_)?t([0-3])", purpose)
+def system_for(purpose, *, geometry_tool="off"):
+    # Keep prompt routing explicit and per request, including CLI system files.
+    if purpose.endswith("_triangulate"):
+        purpose = purpose.removesuffix("_triangulate")
+        geometry_tool = "triangulate"
+    robo = purpose.startswith("decide_robodojo_")
+    match = re.fullmatch(r"decide_(?:robodojo_)?(?:s([0-3])_)?t([0-3])", purpose)
     if match:
         s, t = map(int, match.groups("3"))
-        base, *actions = render("decide_matrix").split("<!-- actions -->")
+        matrix = render("decide_matrix_robodojo" if robo else "decide_matrix")
+        baseline, _, geometry = matrix.partition("<!-- geometry -->")
+        base, *actions = baseline.split("<!-- actions -->")
         guidance = base.split("<!-- guidance -->")[: s + 1]
-        return "\n".join(part.strip() for part in guidance) + "\nActions: " + actions[t].strip()
+        if robo and s == 3:
+            from harness_rua.core.experience import library
+
+            entries, texts = library()
+            key = "bimanual-coordination"
+            guidance.append(texts[key, "main"])
+            # Only the short transferable lessons. Full playbooks name LIBERO-only tools.
+            for related in entries[key].metadata.children:
+                guidance.append(re.split(r"(?<=\.)\s+", texts[related, "main"], maxsplit=1)[0])
+        text = "\n".join(part.strip() for part in guidance) + "\nActions: " + actions[t].strip()
+        if robo and t in (1, 2, 3) and geometry_tool == "triangulate":
+            text += "\n" + geometry.strip()
+        return text
     parts = [render("system")]
     if purpose in {"init_plan", "recovery", "scene_review", "candidate_selection"}:
         parts.append(render(purpose))

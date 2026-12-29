@@ -119,6 +119,61 @@ def test_turn_defaults(monkeypatch):
         assert runner.return_value.run.call_args.args[0][0]["max_turns"] == turns
 
 
+def test_robodojo_budgets(tmp_path, monkeypatch):
+    import runpy
+
+    runner = Mock()
+    runner.return_value.run.return_value = {}
+    monkeypatch.setattr(cli, "ParallelRolloutRunner", runner)
+    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
+    monkeypatch.setenv("ROBODOJO_ROOT", str(tmp_path))
+    options = ["--env", "robodojo", "--llm-backend", "scripted"]
+    expected = [(150, 2400), (60, 1500), (30, 1200), (20, 1200)]
+    for level, budget in enumerate(expected):
+        cli.main([*options, "--tool-level", str(level)])
+        job = runner.return_value.run.call_args.args[0][0]
+        assert (job["max_turns"], job["timeout_s"]) == budget
+
+    # Exercise the matrix's actual CLI arguments without starting a worker.
+    def capture(args):
+        rollout(args)
+        root = Path(args[args.index("--output-dir") + 1])
+        (root / "summary.json").write_text('{"results":[]}')
+        return 0
+
+    rollout = cli.main
+    monkeypatch.setattr(cli, "main", capture)
+    script = Path(__file__).parents[1] / "scripts/run_st_matrix.py"
+    matrix = runpy.run_path(str(script))["main"]
+    for extra, budgets in [
+        ([], expected),
+        (["--max-turns", "7", "--timeout-s", "123"], [(7, 123)] * 4),
+    ]:
+        runner.reset_mock()
+        matrix(["--output-dir", str(tmp_path), "--s-levels", "0", *options, *extra])
+        jobs = [call.args[0][0] for call in runner.return_value.run.call_args_list]
+        assert [(job["max_turns"], job["timeout_s"]) for job in jobs] == budgets
+
+    matrix(
+        [
+            "--output-dir",
+            str(tmp_path / "libero"),
+            "--env",
+            "libero",
+            "--dry-run",
+            "--s-levels",
+            "0",
+        ]
+    )
+    rows = csv.DictReader((tmp_path / "libero/matrix_summary.csv").read_text().splitlines())
+    assert [(int(r["max_turns"]), int(r["timeout_s"])) for r in rows] == [
+        (150, 600),
+        (60, 600),
+        (20, 600),
+        (10, 600),
+    ]
+
+
 def test_matrix(tmp_path):
     script = Path(__file__).parents[1] / "scripts/run_st_matrix.py"
     for extra, count in [(["--dry-run", "--include-legacy-fsm"], 17), (["--s-levels", "0"], 4)]:
@@ -173,3 +228,57 @@ def test_reject_partial_action():
 
     with pytest.raises(ValueError):
         parse_json_response('partial {"action":"open","args":[]} trailing', strict=True)
+
+
+def test_codex_self_healed_warnings_vs_unrecovered(tmp_path, monkeypatch):
+    from harness_rua.llm import cli_backends
+
+    monkeypatch.setattr(cli_backends, "_sandbox", lambda command, scratch: command)
+    # 1) Recovered reconnect + background model refresh with turn.completed -> accepted with warnings.
+    log = EventLogger(tmp_path / "logs" / "ok.jsonl")
+    client = CodexCLIClient(binary=sys.executable, logger=log)
+    ok_out = "\n".join(
+        [
+            '{"type":"turn.started"}',
+            '{"type":"error","message":"Reconnecting... 2/5 (workspace routing discovery failed)"}',
+            '{"type":"item.completed","item":{"type":"error","message":"Falling back from WebSockets to HTTPS transport. tls handshake eof"}}',
+            '{"type":"turn.completed"}',
+        ]
+    )
+    ok_err = "\n".join(
+        [
+            "2026-12-26T13:03:21Z ERROR codex_models_manager::manager: failed to refresh available models: request timed out",
+            "2026-12-26T13:03:25Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown",
+        ]
+    )
+    code = f"""import sys,pathlib
+pathlib.Path('output.txt').write_text('{{"action":"open","args":[]}}')
+print({ok_out!r})
+print({ok_err!r},file=sys.stderr)"""
+    client._command = Mock(return_value=([sys.executable, "-c", code], "input"))
+    try:
+        assert client.complete([], purpose="decide_s0_t1") == {"action": "open", "args": []}
+        raw = log.events[-1]["raw_response"]
+        assert not raw["stdout_error"] and not raw["stderr_error"]
+        assert {w["kind"] for w in raw["transport_warnings"]} == {
+            "reconnecting",
+            "websocket_fallback",
+            "model_list_refresh_timeout",
+        }
+    finally:
+        log.close()
+
+    # 2) Unrecovered reconnect (no turn.completed) -> MUST still be rejected!
+    log2 = EventLogger(tmp_path / "logs" / "bad.jsonl")
+    client2 = CodexCLIClient(binary=sys.executable, logger=log2)
+    bad_out = '{"type":"turn.started"}\n{"type":"error","message":"Reconnecting... 5/5 (failed)"}'
+    code2 = f"""import sys,pathlib
+pathlib.Path('output.txt').write_text('{{"action":"open","args":[]}}')
+print({bad_out!r})"""
+    client2._command = Mock(return_value=([sys.executable, "-c", code2], "input"))
+    try:
+        with pytest.raises(CLIInfrastructureError):
+            client2.complete([], purpose="decide_s0_t1")
+        assert log2.events[-1]["raw_response"]["response_discarded"]
+    finally:
+        log2.close()
