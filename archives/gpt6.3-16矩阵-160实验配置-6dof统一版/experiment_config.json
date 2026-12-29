@@ -1,0 +1,523 @@
+{
+  "experiment": "4C",
+  "git": {
+    "code_commit": "397bea6b9fcf533bd0894ffab67e7ce2ea67929b",
+    "run_parent": "55497cde9f982e6a6f8cd1cae9b6d85f7916b79a",
+    "source_patch_sha256": "5902603c538fca10d0f3cea0a6641ad3ee8346982c6c8b74e0134c01e18de11f",
+    "frozen_tag": "v0.5-gpt63-st16-160ep-6dof-frozen",
+    "branch": "exp/gpt63-st16-160ep-locate3d-6dof",
+    "upstream": {
+      "RoboDojo": "d419d611ff7c5541be986c43e63420fa70e792c8",
+      "XPolicyLab": "4ebe9a7d3ab6574daffcbd368e47e812652b3c20",
+      "third_party/curobo": "895c6517243f8cb091c73c018c8167192d39599a"
+    }
+  },
+  "frozen_utc": "2026-12-29T07:57:52.430597+00:00",
+  "codex_cli_version": "0.177.3",
+  "model": "gpt-6.3-astra",
+  "backend": "codex-cli",
+  "reasoning_effort": "medium",
+  "llm_timeout_s": 180,
+  "macro_dof": 6,
+  "geometry_tool": "triangulate",
+  "unified_matrix": {
+    "episodes": 160,
+    "s_levels": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "t_levels": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "seed": 0,
+    "layout_id": 0,
+    "sources": {
+      "T0,T1": "4B_frozen_T0T1",
+      "T2,T3": "4C_6dof_T2T3"
+    },
+    "reused_episodes": 80,
+    "new_episodes": 80,
+    "read_only_4B_tag": "v0.5-gpt63-st16-160ep-frozen",
+    "read_only_4B_commit": "df7058b234e233670df0132c0e1e5ea7f3fa23df",
+    "paired_ablation_count": 80,
+    "by_dimension": {
+      "Generalization": [
+        "stack_bowls",
+        "push_T",
+        "pack_objects_into_box",
+        "hang_mugs",
+        "stack_blocks"
+      ],
+      "Precision": [
+        "insert_tubes",
+        "plug_in_charger",
+        "deposit_coin",
+        "insert_key",
+        "build_tower"
+      ]
+    }
+  },
+  "shards": {
+    "shard_a": [
+      "stack_bowls",
+      "push_T",
+      "pack_objects_into_box",
+      "insert_tubes",
+      "plug_in_charger"
+    ],
+    "shard_b": [
+      "hang_mugs",
+      "stack_blocks",
+      "deposit_coin",
+      "insert_key",
+      "build_tower"
+    ]
+  },
+  "executed_parameters_4C_only": {
+    "env": "robodojo",
+    "benchmark": "robodojo",
+    "seed": 0,
+    "episodes_per_task": 1,
+    "num_workers": 1,
+    "parallel_shards": 2,
+    "gpu": "RTX 5090:0",
+    "eval_env_type": "sim",
+    "model": "gpt-6.3-astra",
+    "llm_backend": "codex-cli",
+    "reasoning_effort": "medium",
+    "llm_timeout_s": 180,
+    "max_turns_T0_T3": [
+      150,
+      60,
+      30,
+      20
+    ],
+    "timeout_s_T0_T3": [
+      2400,
+      1500,
+      1200,
+      1200
+    ],
+    "horizon": 3000,
+    "video_policy": "all",
+    "resume": true,
+    "perception_mode": "obs",
+    "views": [
+      "head",
+      "left_wrist",
+      "right_wrist"
+    ],
+    "proprioception": true,
+    "object_gt": false,
+    "metric_depth": false,
+    "triangulation": true,
+    "layout_id": 0,
+    "geometry_tool": "triangulate",
+    "geometry_tiers": [
+      1,
+      2,
+      3
+    ],
+    "max_queries_per_motion": 2,
+    "max_points_per_query": 4,
+    "same_capture_only": true,
+    "query_debits_motion": false,
+    "query_control_steps": 0,
+    "physical_step_refresh": true,
+    "model_calls_include_queries": true,
+    "score_feedback": false,
+    "segmentation": false,
+    "global_budget_overrides": false,
+    "macro_dof": 6,
+    "s_levels": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "t_levels": [
+      2,
+      3
+    ]
+  },
+  "action_tiers": {
+    "T0": {
+      "command": "step",
+      "arity": 3,
+      "definition": "arm + axis + sign; xyz 0.02 m or roll/pitch/yaw 10 degrees"
+    },
+    "T1": {
+      "command": "pose",
+      "definition": "absolute xyz + xyzw quaternion",
+      "arity": 8
+    },
+    "T2": {
+      "commands": [
+        "grasp_at",
+        "place_at"
+      ],
+      "arity": 8,
+      "definition": "arm + xyz + xyzw quaternion"
+    },
+    "T3": {
+      "command": "pick_place_at",
+      "arity": 15,
+      "definition": "arm + grasp xyz/xyzw + place xyz/xyzw"
+    }
+  },
+  "gripper_axes": {
+    "approach_and_withdrawal": "p - 0.10 * R(xyzw) @ [1,0,0]",
+    "offset_m": 0.1,
+    "minimum_offset_z_m": 0.7725,
+    "grasp_vertical_lift_m": [
+      0.03,
+      0.14
+    ]
+  },
+  "retry": "one retry for infra_crash=true only",
+  "commands": {
+    "shard_a": "python -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --macro-dof 6 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --s-levels 0,1,2,3 --t-levels 2,3 --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --resume --robodojo-tasks stack_bowls,push_T,pack_objects_into_box,insert_tubes,plug_in_charger --output-dir \"$RUN_ROOT/shard_a\"",
+    "shard_b": "python -u harness/scripts/run_st_matrix.py --env robodojo --benchmark robodojo --geometry-tool triangulate --macro-dof 6 --llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium --s-levels 0,1,2,3 --t-levels 2,3 --seed 0 --episodes-per-task 1 --num-workers 1 --llm-timeout-s 180 --resume --robodojo-tasks hang_mugs,stack_blocks,deposit_coin,insert_key,build_tower --output-dir \"$RUN_ROOT/shard_b\""
+  },
+  "hashes": {
+    "FROZEN_MANIFEST.json": "213045a94c06f404167f4b027ccd0ef426c941451436b219468eacf3f75abdc4",
+    "DELIVERY.sha256": "6a90dedbbcc612158bb6b0fe1a3be13d5d0fbfddcaa793ad143d77b171ba4fcb",
+    "qa/mac_validation.json": "8f6d89a43f0b9f7dd9682b69ac4ecd260a55a1e82c6bf627b07a3402e956b1a0",
+    "qa/5090_validation.json": "8f6d89a43f0b9f7dd9682b69ac4ecd260a55a1e82c6bf627b07a3402e956b1a0",
+    "qa/source.sha256": "a7ba8e612ebcc2d5d386ae21f8872bab3c646bb6dc5f63eb512252270e6e1ef1",
+    "qa/prompt_hashes.json": "b61300a76d93fbbf00bcc9919eda11d956cddb48a76085e9fbb4398b761c5876"
+  },
+  "source_sha256": {
+    "harness/pyproject.toml": "7d9bd3abbb56687b4d8fd4e5fb93a978d4d00bef3945183de89201f26f3dc845",
+    "harness/robodojo/HarnessRUA_ST/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/robodojo/HarnessRUA_ST/deploy.py": "6d48b63eb2b78a1cc9fe3f21bbbbd07b9a08c5e82e27fe5593b8da5c2b08cebd",
+    "harness/robodojo/HarnessRUA_ST/deploy.yml": "301fc2ff6fd074a98f3df4a3e6199ebfb44be9007d821d495158f9c74ec00c19",
+    "harness/robodojo/HarnessRUA_ST/eval.sh": "1b4fffbaef5f140dee5394fab82df2527103469dfcb09ad1ca9c050264025515",
+    "harness/robodojo/HarnessRUA_ST/model.py": "01c7fd6fc62111e9afd9c68fc2498626c458b36271f3918e4decefc788b6c8a0",
+    "harness/scripts/merge_st_shards.py": "04b48ef0de96ba0c0771cdf25b89fe60a84b9563b48754cc70571bf8c3b6fd78",
+    "harness/scripts/run_st_matrix.py": "098c51b2ee7b5f643522e435b39ac9663de5053dd9ae9d9e292fe64ce9eaa4b7",
+    "harness/scripts/verify_s3_t_branches_scripted.py": "775cfd3021901e0a2d2e37e28f4a510ecd5a9ba5c2e04f3102384f9bd07d0f17",
+    "harness/src/harness_rua/__init__.py": "e364931a8afff672985ee99f795e6d8b20ff33c55d71d757ec211ec6689b3c19",
+    "harness/src/harness_rua/adapters/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/src/harness_rua/adapters/base.py": "bb8d13367064f51c5c5e72c4c7c0e35786c2009b8af45f1e2ccdaf8d19a67074",
+    "harness/src/harness_rua/adapters/entities.py": "d29b3fc72095cc7cf1c2fcbd28b8c09166a21b45b12ff5ab462eeae35f727f90",
+    "harness/src/harness_rua/adapters/libero_adapter.py": "bcd17708e6072765de04afbe9baa6037fc99862750a04df791a2f5bc0c9ce3c0",
+    "harness/src/harness_rua/adapters/mujoco_stub.py": "b79526633e0915bec44e9e5681f29258cb98df89d7f3aa82ee74c5be5d980699",
+    "harness/src/harness_rua/adapters/robodojo_adapter.py": "8c81a4de6dff23693a8214372af06c9c861904f0fead38b101fd4d76717a28aa",
+    "harness/src/harness_rua/cli.py": "224f157d86677459594ef90a69d984e831016cce737d72f8f97710fc0ddd6177",
+    "harness/src/harness_rua/configs/action_gate.yaml": "bfbb25e1879100d41e857124b3e5503d4764f843c49645aebe2d56a6d9bbf86d",
+    "harness/src/harness_rua/configs/embodiments/franka_panda_osc.yaml": "c6b5dd2623129eb572cc675e5745d7a6115f31c42709545e7e68346cd695d3b3",
+    "harness/src/harness_rua/configs/embodiments/piper_6dof.yaml": "2b6bb6ab554cb0c8e6fd73abc61404f9b2213e06296d6e83989b2b0beb270395",
+    "harness/src/harness_rua/configs/skills.yaml": "d22bccc07131a003bb96c764df7fec94cac021755c8758253f91fe0ecdd31d6c",
+    "harness/src/harness_rua/configs/tasks/pick_place_mvp.yaml": "a2a61a048f03a1e59e954a5678e9e0aae363003f7090380db3af2be0f47003b3",
+    "harness/src/harness_rua/core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/src/harness_rua/core/action_gate.py": "e3d06e532a8ecb09904817b5eff4f884bcc288d3a84140ae28d8b5ac1768b775",
+    "harness/src/harness_rua/core/autonomy.py": "2f3e6a14b2b86fba3eeb11cfe322ac20bfed25ac61012a6884d3760402c1629b",
+    "harness/src/harness_rua/core/completion.py": "14908d7cd0c46ba3a4fe7eb837ec1563f7518a0c7d795593728cb7a130f4e3ee",
+    "harness/src/harness_rua/core/decision_scene.py": "231617edbed1925554c73d7a361fe6d275e1b1bba76218fdd8f3a186360aedd3",
+    "harness/src/harness_rua/core/engine.py": "13f62bdc8ed965e49bc8db23e28f80d1745900bf9d29e613c14123c26913bf7d",
+    "harness/src/harness_rua/core/event_log.py": "7c0a9fb788478e60d9c1a56cfe85ec3aaeb1069d7e6e0d992a930445b34af551",
+    "harness/src/harness_rua/core/experience.py": "66cc3aa67b753960bc1a6b53422a18170dca4f1b9b2249efe3b63ebc85bc7966",
+    "harness/src/harness_rua/core/geometry_solver.py": "36c2dfc2fe48fc92f3fa14611c7498befcc76866b5fe1ea626c1fb54533b7405",
+    "harness/src/harness_rua/core/goals.py": "0f095f47df832e8259f83d9f892a4dc639699d1131d09618b98ebe0d83930b4d",
+    "harness/src/harness_rua/core/planning.py": "f84f20c07d0fde1dec8edb816f1470f2ee048829bedd7980ca06a3fd933a2a31",
+    "harness/src/harness_rua/core/release.py": "118a145fdedc91dfbc1556feb1a50d25cc5fb22175c27115308a981ee24344d5",
+    "harness/src/harness_rua/core/skills.py": "7e1cd79dea5dd78c790aef9142182c243ee67f10abc84c87828ecb3e4828727d",
+    "harness/src/harness_rua/core/transform.py": "814d60eca3a00ba61ac817f6b02b831767846e5a7201fdfbd2caac4dc0c21707",
+    "harness/src/harness_rua/core/types.py": "589ed1a2159f9f6b0f89fcd1c6e3a32b40e6c6575f24c919ad0e144d34bf00cd",
+    "harness/src/harness_rua/core/visual_marks.py": "853756192e87ce27157e17ae79e1ea4cce8dbce1809569cce5b8938ca77795df",
+    "harness/src/harness_rua/core/world_state.py": "e312be6297676bfcbee4f3d2d4206f085dc28ce45674cf57f67d5d53c76f8894",
+    "harness/src/harness_rua/llm/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/src/harness_rua/llm/cli_backends.py": "24a3d8d3c4e4d51a0208aa486523de5e8400ed4902d0ca9eda0b509b4035df91",
+    "harness/src/harness_rua/llm/cli_diagnostics.py": "d681107a080bb2278ff20484a2ca09ed05cc390480bd89730461e7d111478dbd",
+    "harness/src/harness_rua/llm/client.py": "f757974384894667a3cecd319e07439269ebf610d3ff161bd59cdbb2c241e2c8",
+    "harness/src/harness_rua/llm/prompt_loader.py": "f8795a35709f6beb407ee30e90e591c5770a40995cf69198b57aab8be5c9bb96",
+    "harness/src/harness_rua/llm/redaction.py": "065537b5a9739c7abd9eff81f0ce6f7e472d7e172e239c680a94980f6eab7b69",
+    "harness/src/harness_rua/llm/spec.py": "2937a679a33e3afb0b1e3f6e7c10d6a6f6c3efcc0980448a13b264a22b0d1b73",
+    "harness/src/harness_rua/llm/thinking.py": "14fbee920acb53acc8b4eae660e936ce703c2597e869f43580520efc6657aa52",
+    "harness/src/harness_rua/platform_setup.py": "5bf7dc11b988ebfa6e0dd992008aff94fa9fd21095debb06c88f1fad8a8cba8d",
+    "harness/src/harness_rua/prompts/after.md": "8b0f95c552df1c39eda573b683637529e8d56bddaed3b02dfb3cee7d9e67df31",
+    "harness/src/harness_rua/prompts/attachment.md": "2c1d825ecc0beb88b14c47bfe8e054bb8f48feb961449d47394f9bd031e32dc1",
+    "harness/src/harness_rua/prompts/autonomous_tools.md": "c4612daeefa946dde7c60ccb9681f2e6dc55cd5715a8595216a6196c75d8007c",
+    "harness/src/harness_rua/prompts/before.md": "4b9d439019eb614f99fb30467d53bd484a2187b5aab7689eb0d9874cf7dd3f80",
+    "harness/src/harness_rua/prompts/candidate_selection.md": "5fa16a775a2e28f87795ad173fb90c679a482ace4d94505f978f5701b15145d3",
+    "harness/src/harness_rua/prompts/cli_images.md": "542a3d5d091a8a090dc0a664ef8cf66ec9e6cc14e9a61017f63a59c299284049",
+    "harness/src/harness_rua/prompts/cli_read.md": "29883f33abe15d5fac628474b03b15e75709b95087886ea468db494eb46679ee",
+    "harness/src/harness_rua/prompts/compare.md": "632578d1df777fb8eadaf1a6b4c28f1c33217bb98a979729eb7735cc2ff171af",
+    "harness/src/harness_rua/prompts/current_scene.md": "1734af32b55958c60581a2e6825eb3ed96e2c1d9a4d2eb44fdd33d567ec4513a",
+    "harness/src/harness_rua/prompts/decide_matrix.md": "3d9e8658ea3d87fc34e9ee95f6fb53c141f9f7f6f87f1eb966738cf3eaf212d2",
+    "harness/src/harness_rua/prompts/decide_matrix_robodojo.md": "3fdc53aaec49e9fdd9dc950247258451052d0f2d85b9c64cc6dfd7e5eb813a57",
+    "harness/src/harness_rua/prompts/decide_robodojo_macro6.md": "c6f230ab7ca570e68e25a9e90509e58636d06cbf8b5998fba058238e663a9e17",
+    "harness/src/harness_rua/prompts/detect.md": "b52c1ca5f663f9b18e3d06f4eea60eb1582af23518f77d7824e5017c204f031b",
+    "harness/src/harness_rua/prompts/detect_target.md": "d943275936c1fdd79bee2506604291d0a36764c3271f352ac4e53563c7eac8f8",
+    "harness/src/harness_rua/prompts/detect_target_zoom.md": "bbac4572467906e887a287ce34335660bbd671fbe9517ccb25d4933bc62a093d",
+    "harness/src/harness_rua/prompts/exclusions.md": "540d2a6a6f4a778ed3cc7d25ce98e4e4eaf282c226dd1d0d3ea1e00538b3c808",
+    "harness/src/harness_rua/prompts/execution.md": "b7260ece2e82b3a0a66049fdae0474823ddcfa2f18d8b9a772f73144d0b7fa5c",
+    "harness/src/harness_rua/prompts/feedback.md": "c39d072b031ddf044a4371a2386649cfbec507b194ef009063c10ab4ee8fd9a5",
+    "harness/src/harness_rua/prompts/fixture_landmarks.md": "229f2b67fa82b1428026921c1d75bd163127f548abf5eb1b1f567663973e7dcb",
+    "harness/src/harness_rua/prompts/foresight.md": "1a4f8c63a9a75031c96041a7caea4448cc7e952db0bf5e9672f81c4eb4ad6582",
+    "harness/src/harness_rua/prompts/init_plan.md": "254798c7b008222a5e5abb6bfd7918130f5f051fefd601cbffb1caa04846cfe2",
+    "harness/src/harness_rua/prompts/initial_scene.md": "7a9f57904a9bfae1fa7e83dc82ada16f94971e5906aea59ba4d4e6142d0b1253",
+    "harness/src/harness_rua/prompts/no_view_change.md": "6d0c884e330b672a2938d353f1fc4cb4c09359ba37ef0c47c1dba9edc89227d7",
+    "harness/src/harness_rua/prompts/plan_feedback.md": "1274b074110d0dd3b3a32edf584749a8b3fabf4418f70107898fc52b6d9f87d9",
+    "harness/src/harness_rua/prompts/reasoning_skills.md": "d50df172978d0678b7eb9a5e430341ee86ec74051a6ffa2ecd4c53a9e986eac2",
+    "harness/src/harness_rua/prompts/recovery.md": "5877b762378e7ae8df3ad18f9df1677aee074eb912a2c6cce57ed1565cb0f323",
+    "harness/src/harness_rua/prompts/repeat_warning.md": "f64e4164170779b11b3c124991f6efc2f6279dc1f2d9e784a4d293ba6ff37d26",
+    "harness/src/harness_rua/prompts/retry.md": "f0c85c8f28e9ceb137ab1afa872128ef064eea82dc267fa05d42bbb8fda5d470",
+    "harness/src/harness_rua/prompts/scene_review.md": "5dea7d211195a79948ff7e90d5677163a8238086ba006ff2903dc11ff8428335",
+    "harness/src/harness_rua/prompts/select_gt_entity.md": "1f023e9447307795532e53dc3c390bd8af87e01bdd41bcbd6379b0ce0d1d993c",
+    "harness/src/harness_rua/prompts/system.md": "39c1e1844086aaa7391ecae389170d510abc9259f24eb8dc3960d28a1165ea4e",
+    "harness/src/harness_rua/prompts/tools.md": "301508b70971eb7422de0c7e3d3a5d3320888daffe55bbf95fad561c64073946",
+    "harness/src/harness_rua/prompts/verify_done.md": "9f408b6f3d15b95dd6cd74d4eab4b42e4f54fe4dceb8ecfd15245ce82e70d3c9",
+    "harness/src/harness_rua/prompts/verify_held.md": "f495362e7d44358bea1ffd51e3bd38d8c14c25ea526030ab223dc9c63439cb79",
+    "harness/src/harness_rua/prompts/verify_interact.md": "dd421d699e93dac0c25be75c715b3d1b1c9d857c36821677354873c1f9918b3f",
+    "harness/src/harness_rua/prompts/verify_task.md": "e4844bc3960ff62cfeb287f2133de0bf2431100d7c20de9a0ecde9d2503b3d32",
+    "harness/src/harness_rua/prompts/view_recovery.md": "5cbf41af4a8fdd6f65dda3cdf7832de7d167b7c092e18d0e82cbbcf8f709eb5e",
+    "harness/src/harness_rua/runner/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/src/harness_rua/runner/budget.py": "7831573f6e53efec909fc897eb7b8f6bb5c49ef2c3d4766e8868d49c9ab6847b",
+    "harness/src/harness_rua/runner/bundle.py": "575f745ab476113154cd1e57ad7f4e09731260a084ea9e3cf68c464ca2aebf2b",
+    "harness/src/harness_rua/runner/decision_audit.py": "454622f337e1f2c4a150f2db8af78fb34e2fad0e506b7ce78c7ff6d2cad631e7",
+    "harness/src/harness_rua/runner/episode_runner.py": "af9a0111bb9c5e91a81f3c0ff3dd71467c6af976bc443206a5fa0a601e06d245",
+    "harness/src/harness_rua/runner/evidence.py": "40dd3b917bcf5f85a1ec513b2c405706962f19f11546ae7cf83a4608b77976fb",
+    "harness/src/harness_rua/runner/live_ipc.py": "e1c906fc00857ad101c39927b69881141fbe5ff82090cd25a1c4791a2c124d7e",
+    "harness/src/harness_rua/runner/parallel_runner.py": "991d7751347734003e3d74042617098eff71ce31cec8f0f3926d7b142ecb0860",
+    "harness/src/harness_rua/runner/robodojo.py": "74bb3fc2a6bdf9ac594771c09e9a5a704b2926ae586f750a5796b267153bc90d",
+    "harness/src/harness_rua/runner/system_api.py": "6b2c3cf21de05556547f71ceac17d6dbf4283d8991f7bdd63d4b365093253dea",
+    "harness/src/harness_rua/runner/video.py": "b4b6dc101040bab06a5c7dd0483e1c23a5b71cd7b3489570bca0a4e7b48b4170",
+    "harness/src/harness_rua/settings.py": "340ee1211a56b5e7bc833da168240b7e48821e3ea346bb1e4d284dc6a1430c28",
+    "harness/src/harness_rua/skills/articulated-interaction/SKILL.md": "80876911041acea2e462f7f4d2a15e1e8aa44c5c5d075a77c992afb33256c8e3",
+    "harness/src/harness_rua/skills/bimanual-coordination/SKILL.md": "81413f06ba39103c24a3ec2067993984c569a91584f5d00831a0f987456cfa4e",
+    "harness/src/harness_rua/skills/constrained-placement/README.zh.md": "c379dfc0c456fd1ff7c35107bdda47af261f47aafa34318cfedb38b7cb87434f",
+    "harness/src/harness_rua/skills/constrained-placement/SKILL.md": "2231df1fb4fc36b9242d2edf7c803145e905a7d09c6cbc2bc4bfaa7395d8e00c",
+    "harness/src/harness_rua/skills/constrained-placement/references/experience.md": "685e0a2ed6badda847ed0e3a69320d394d0495ef6021fe74e2ab112c3f717287",
+    "harness/src/harness_rua/skills/constrained-placement/references/playbook.md": "9c1eac2d0e235704d6b74e6aa309aab0d2b1a15c388d15e18b6c2d6fb8548969",
+    "harness/src/harness_rua/skills/obstacle-relocation/SKILL.md": "4441c1f9172647be5506306b6dc3b7fd0aa248fbe05d1cf10aae2b365055b682",
+    "harness/src/harness_rua/skills/open-and-store/SKILL.md": "52ffa0862d38b0e8a83a52b3afa143f5c662608326052a049f2fe4b16002010e",
+    "harness/src/harness_rua/skills/plan-from-release/README.zh.md": "cf43487650e7f1d368dfac274dc258db6eb5e8d2f0027f8f12df0abf1516465e",
+    "harness/src/harness_rua/skills/plan-from-release/SKILL.md": "16baebbe1f426a67eae8f61c7b8c1ed15b16f44ea970e2b309f4966062a12a8c",
+    "harness/src/harness_rua/skills/push-access/README.zh.md": "64aba2b6be11c9793805a830a9c8a3d900b8eee539df835f97f6de7db5c6d8da",
+    "harness/src/harness_rua/skills/push-access/SKILL.md": "3ed7e26e27254e6ad712ba7fc0608a1a0076f6df24f482b60c59ffbc74d9de2d",
+    "harness/src/harness_rua/tools/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "harness/src/harness_rua/tools/contact.py": "1367c14d1f3a816b4b7c03041dc52001fae9b6be4cc58b553a169d484e9c86ac",
+    "harness/src/harness_rua/tools/geometry.py": "d155dcecd87fbe57b96eece523d37addd580358738cdcea0fb3f48fc4faf2212",
+    "harness/src/harness_rua/tools/gt.py": "e7a05cbd014e93cda42a834175a4862dbd5bbc218f8760bb9962632666fb2502",
+    "harness/src/harness_rua/tools/interaction.py": "925b6df86db558e04a493bd9b1c122a83188db0cecc23d611356bbb792896c6a",
+    "harness/src/harness_rua/tools/motion_request.py": "a27af38a60647a7862b2921593241c6d9e1acdce75f77f8a7f978379ded8e16f",
+    "harness/src/harness_rua/tools/observed_geometry.py": "c30f45ad2f5ac39628a408533a5615a194943b2914973752169a3e5235453ffb",
+    "harness/src/harness_rua/tools/readonly/__init__.py": "afcca4a46c86ec8ec4401c4aa206b7ea131a13aca9fd3e89c1502bcabd443e5a",
+    "harness/src/harness_rua/tools/readonly/candidates.py": "eea7a6f9e0bfddf91741039b91a1b5ca53bcfc4522ea386d8401c9a90b4a3e24",
+    "harness/src/harness_rua/tools/readonly/geometry.py": "82aab020119a6900d53a492d200e2fbc502e32a3c1f5a204a93be5986a24bef0",
+    "harness/src/harness_rua/tools/readonly/snapshot.py": "ae36256e1a39a109b00c8eb19f511ca7a28ab70c180c1833893beacfff208bf9",
+    "harness/src/harness_rua/tools/readonly/sweep.py": "5d87aec9898d86fbdd044fee0e80410b50cbfa871caab520b61fd3ba88efa845",
+    "harness/src/harness_rua/tools/registry.py": "adc57e8fe8845ac86f2bef5d3ab90a9e72f00276ce5e43196a13da36e505f30c",
+    "harness/src/harness_rua/tools/task_skills.py": "909f940fd6f036bc389e82224b903a06d5785d5b0fe4fd3b1a3821ffe91a20ed",
+    "harness/src/harness_rua/tools/tier1_core.py": "f43a0c303a0fc023a4a1d6721c39e0f7d599781e1f4dd3746bcf6e3f417ea14d",
+    "harness/src/harness_rua/tools/tier2_recovery.py": "a687c2096956014b4d61ab968eaa81f601523efa55c2b1f73e974b10366ff8ea",
+    "harness/src/harness_rua/tools/transfer.py": "9e93d6196bffe2906bf076fba91bf5aa56d2c5fb6412eed75d90a2a4a0314a5f",
+    "harness/tests/test_active_perception_and_disambiguation.py": "744b08cd85be664bdfc2860a1ce1bca7332e712fca7d73cde0741c74d9a6d485",
+    "harness/tests/test_b2_protocol.py": "8766abe801cf5a129851f6ca8c71bdbc0720e2bc1e9b136594cd8315501bcc80",
+    "harness/tests/test_cli_effort_and_parallel_fixes.py": "2dc6cd2910129167918a5ed76d6f44a3248a9c230b187f891659cdf73c7a309f",
+    "harness/tests/test_cli_llm_backends.py": "c139c96b6ecdec3db1cb141aca9c2a00230f6cd849c62b590a10373bcff2b222",
+    "harness/tests/test_contact_and_placement.py": "82e0326736e9fca4045fe91e70740ebac60e2f6ec254be397402ce80069b208c",
+    "harness/tests/test_core_generalization_fixes.py": "8c9b86af0007924ca1f42f801eda0f4219b262d3368956a79012c46d0d8a18f4",
+    "harness/tests/test_decisions.py": "23b41daadeb087180226ceabb66f726325930dd3043e4321c1411c7bc2385c63",
+    "harness/tests/test_depth_and_wrist.py": "f2a1ca2217410eadb183a5679f535f9e0cacb204a60b5b7f61faf7c627fab613",
+    "harness/tests/test_engine_and_context.py": "64410935cbd70f2a37c06b9b7e251df3169aecc6c2e8f98e925e06d540731b9e",
+    "harness/tests/test_geometry_and_anchors.py": "9a704fd469fb70e68e09ea806902abc42f66639e3d8b5d1ccf51f219a3b3821f",
+    "harness/tests/test_grasp_recovery.py": "4df6f96f560a6efb79b8b27a1b8124c05d77e9fbe9e05b5f117a81e35ccd53b0",
+    "harness/tests/test_gt_obs_dual_perception.py": "c61162399af9cc6536b6976cbc5f279fed476800c1e8e997319dd8350f3b354d",
+    "harness/tests/test_independent_completion.py": "7b9dbe526dfb2166181696d831ca14725b7ff6fec2c160714259cc7bd1f6b440",
+    "harness/tests/test_interaction_and_grasp_consistency.py": "6ee40fb3ca4210c3de48fbf0d4c6d662b6d5f65d810a661c4d1350f8f62f6cb6",
+    "harness/tests/test_libero_integration.py": "c98ad6db1ab53750fea11cd38c5d60e357e0cd83d45b09893c491f2221ba7077",
+    "harness/tests/test_locate3d_mainline.py": "ab2dd1f38549ceeb2acbc86ea931e607b56702905271f573d1fd4214b1ef6a63",
+    "harness/tests/test_merge_st_shards.py": "9eadb015c77e6368243334777ae1ee1f9c7e699ed34a4ae42304920907014662",
+    "harness/tests/test_motion_contract.py": "64102f42d90df4c7bf2ddb9a169a3335a3a1757e71897040837551fa00434eed",
+    "harness/tests/test_mujoco_adapter.py": "988314e60202fb6678fac06cf8e612f9458cd8e9631aa0325466d43d3895d462",
+    "harness/tests/test_non_pickplace_actions.py": "2d23302bd15bf75d498e1aab73e2ef416f0e7b8fd43c735ce9aa034cf5142d5d",
+    "harness/tests/test_parallel_rollout.py": "a048bb09dbda5ed95e8c08c8c98315c4ae4cf5dcd94e24aabb96174576c1f5d4",
+    "harness/tests/test_perception_and_floor_guard.py": "362aa53a68ba03681c16e03b33fd1929ad7b9339c73d92783c43006eb8ac1480",
+    "harness/tests/test_platform_and_contracts.py": "97a7d3a09d1bf21c2743b9766fee52ce0f8e72ea260a16dfb32ac22370ef1add",
+    "harness/tests/test_readonly_geometry.py": "bd6fc6538e0a38277589cc53fd68f7ed649eab23c1375a88b6b7acd1f0acf0c2",
+    "harness/tests/test_reasoning_library.py": "ffb55dc30116466311b5f6961783e3423a8e8c45c5b0b7c0c35e41f21d39df4e",
+    "harness/tests/test_recording.py": "4ad12d9a2cd35fcf5071773d5b3eeb0badd44746aa7b13604d2434c5829182e0",
+    "harness/tests/test_recovery_and_crash_resume.py": "997b22c0d1767da81f8b62876a5acf3fc82d0367288637a53c15af7035d92aa4",
+    "harness/tests/test_robodojo_adapter.py": "07631fb6a4d86063ac035ece45d67b0021b972b9be52a6a4618276c6f2b2f47e",
+    "harness/tests/test_robodojo_macro6.py": "0a801677f498453d0f9c50fee9c61bec0e71c2f45a87b34e4315c4c3c144a2c2",
+    "harness/tests/test_s3_t_branches.py": "b30d627cc80eb7092cd7f52e33658a79619f296129e768503d2bdbe1904b2767",
+    "harness/tests/test_settings.py": "4abf620050bb17f23968f377607f00733b1953aac54446c8d2d7514726aeec51",
+    "harness/tests/test_sft_logging.py": "67b7bd39b1a588a4120cc062444dbf8780d404437539b05bb86da5926a4dc36c",
+    "harness/tests/test_st_batch.py": "f3b6f116680384a411ca23ff632fcdddeaf8a98d5aee3ee8f5eef4d4a1b47272",
+    "harness/tests/test_system_cli_and_ipc.py": "fe29d2b6d2957068c704f97b233d03dddaf44fc82ada8a2c0824c0ff25a1a3a8",
+    "harness/tests/test_tools_and_hooks.py": "77b015a5f7b691a050450ffba37e6c86321d06b360d728169ea6e2b928d5190b",
+    "harness/tests/test_transform_and_depth.py": "89892cf887f3aef56c1c89b5de26e5101721158b1bede3701785a103d572db42",
+    "harness/tests/test_v04_task_skills.py": "e0d701e76ca1d98fed5e49a66bcd37ee08c000bdf74f1446559c3ecbaf06f3c1",
+    "harness/tests/test_video_recording.py": "854dafc15b5d619ee99a20fa0ffad3f706d1b0d561f394dde6053236dd6c296c"
+  },
+  "rendered_prompt_sha256": {
+    "S0_T0": {
+      "off": {
+        "4": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+        "6": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1"
+      },
+      "triangulate": {
+        "4": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+        "6": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1"
+      }
+    },
+    "S0_T1": {
+      "off": {
+        "4": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520",
+        "6": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520"
+      },
+      "triangulate": {
+        "4": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5",
+        "6": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5"
+      }
+    },
+    "S0_T2": {
+      "off": {
+        "4": "213acf07e57c0248069d2b62866f456315731a41111e9bcef786a9f38dc7782c",
+        "6": "537845da502e30021c505b012d2e229a5c4e0c6f3db16b6bf940976c8a63476a"
+      },
+      "triangulate": {
+        "4": "373b8523e4f5effb74f4b2a67ac1c1279f5a0470e80b18747190ab500abb302e",
+        "6": "044af628b616b5e6e385f9a6d38d5a305d0a01d122d36ba4e7a11e896397b925"
+      }
+    },
+    "S0_T3": {
+      "off": {
+        "4": "6f5dd42cb8346e058d41f7ae5c3947c97cdf5aa63b9b9d379405aaaeafda7765",
+        "6": "66f019ed65ac12cd1f43a829cf08862f953b3dc9a7bdac419669d444b425214e"
+      },
+      "triangulate": {
+        "4": "b806f7e808ecf495efdb92125301465d2a63410ab49a8c99d284919a2ef73bca",
+        "6": "ffae981d3ce7ebb9e30a8c16d23add1da49614d3e086821d605ad8bfc6cb5f72"
+      }
+    },
+    "S1_T0": {
+      "off": {
+        "4": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+        "6": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995"
+      },
+      "triangulate": {
+        "4": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+        "6": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995"
+      }
+    },
+    "S1_T1": {
+      "off": {
+        "4": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818",
+        "6": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818"
+      },
+      "triangulate": {
+        "4": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c",
+        "6": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c"
+      }
+    },
+    "S1_T2": {
+      "off": {
+        "4": "12c18292790f25815d3ccaedbfeb4c6c6ae3cdd663d95ecb2bdcb1f9acc583a1",
+        "6": "246d46d3b7589da8ed68b6fbc2a2cbe03eada1961702ac326ee5e8314c9c6c5c"
+      },
+      "triangulate": {
+        "4": "b5c56459c68be99633d8b2aa576796f993d4fc232cba951300020e32ffa105cc",
+        "6": "233ba1097af65cb3d56efc90d6ff40185d9c44784e22c1c435b01a4e9f9240d7"
+      }
+    },
+    "S1_T3": {
+      "off": {
+        "4": "cd71ba2e53628e1dd118be69b5af78bba8a860044d235397d78fb2a1622fe253",
+        "6": "29496f543cff8f19130da5b6996684d6317cd548d926763a60c3b0cad73e7930"
+      },
+      "triangulate": {
+        "4": "34473d0dfea75616209bc713ee45a7812977a36274332686559b58bcaddd8bb0",
+        "6": "abc90a83b607fa8ffe2fa21002ae9aad7230c7e1a7b91d480eff8c0b8d7aaaf8"
+      }
+    },
+    "S2_T0": {
+      "off": {
+        "4": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+        "6": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a"
+      },
+      "triangulate": {
+        "4": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+        "6": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a"
+      }
+    },
+    "S2_T1": {
+      "off": {
+        "4": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4",
+        "6": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4"
+      },
+      "triangulate": {
+        "4": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1",
+        "6": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1"
+      }
+    },
+    "S2_T2": {
+      "off": {
+        "4": "2659c096a40208a856f3cf83e95b20feb49ecde57ab764a2c90e6e73c3ee429e",
+        "6": "b50825b89816f2c93356c89c9d2490e735df03a1d3b90c16574b6bc64f83cf3d"
+      },
+      "triangulate": {
+        "4": "394d5a8334518317a14b5986726e740c93f59547369f190b8744bf511dc228d7",
+        "6": "d9bc2a2b3e80aec2389dfa328e4ea9698745847daba8e305aafc9b8a8579140e"
+      }
+    },
+    "S2_T3": {
+      "off": {
+        "4": "0f6143316a6d641152de5d1b2f872eb31e342cdb28ab390a65bcac6eebf93fc1",
+        "6": "445dc7c63ea259b9af662f9743ddfbd3b54263c1622f37c349a8a620e53a1d35"
+      },
+      "triangulate": {
+        "4": "0694d2a1477d47c4ca9f88a680df627cda5c3566131e834cf4cb47b21f0ed141",
+        "6": "86799c8504489c569d84a03ca1fca2738d8f929cbb6130bbd2c786e5ad86b4f1"
+      }
+    },
+    "S3_T0": {
+      "off": {
+        "4": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+        "6": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1"
+      },
+      "triangulate": {
+        "4": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+        "6": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1"
+      }
+    },
+    "S3_T1": {
+      "off": {
+        "4": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c",
+        "6": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c"
+      },
+      "triangulate": {
+        "4": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837",
+        "6": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837"
+      }
+    },
+    "S3_T2": {
+      "off": {
+        "4": "c9344d1d5efab9a1f5b1317be2d42ee44fd1870af47aede9361acb6ef80ebcb3",
+        "6": "5c8c16c1a87fde22ad2cd8e3b95551f72574bc610a7e4740f00e5e9723fa0f64"
+      },
+      "triangulate": {
+        "4": "acfac56a0b3b4100de05ad05573a1c2f80a7528a5ed068187fb5e617dcb72a3e",
+        "6": "4e6d5f09a634b8643533e3bf911d4f71f455d0c3c3f181aa50176bff04290751"
+      }
+    },
+    "S3_T3": {
+      "off": {
+        "4": "7869120179b75714d43d5aca54bf247931d3421086575b6e7d9a916fb74749d4",
+        "6": "8934cee1b3f876bdbf265149255237a1b0b157d6a2170f3f9b01b5ee648fa90a"
+      },
+      "triangulate": {
+        "4": "8aaa74227aad1a16f8f9ee789522df0c29ce3f85753a02166114d13a6f11c731",
+        "6": "e2f22274ecc03bd1927b3bbebab692bc05007dff1194ca61c730161a4b5d8277"
+      }
+    }
+  }
+}

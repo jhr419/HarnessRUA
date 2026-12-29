@@ -1,0 +1,12 @@
+{
+  "selected_bundles": 80,
+  "composite_decoded": 80,
+  "single_camera_decoded": 240,
+  "decoded_frames": 762292,
+  "selected_bytes": 1822521308,
+  "failed_attempt_videos": 5,
+  "all_expected_frame_counts_equal": true,
+  "frame_mode": "every_control_step",
+  "decoder": "ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers",
+  "decoder_mode": "software decode -xerror -hwaccel none to null muxer plus frame ledger"
+}

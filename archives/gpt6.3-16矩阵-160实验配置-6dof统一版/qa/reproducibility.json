@@ -1,0 +1,9 @@
+{
+  "frozen_tag": "v0.5-gpt63-st16-160ep-frozen",
+  "tag_commit": "df7058b234e233670df0132c0e1e5ea7f3fa23df",
+  "mac_parent": "55497cde9f982e6a6f8cd1cae9b6d85f7916b79a",
+  "same_initial_harness_tree": true,
+  "patch_sha256": "5902603c538fca10d0f3cea0a6641ad3ee8346982c6c8b74e0134c01e18de11f",
+  "reconstructed_source_files": 164,
+  "all_match": true
+}

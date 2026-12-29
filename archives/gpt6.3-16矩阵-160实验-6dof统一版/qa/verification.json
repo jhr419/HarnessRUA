@@ -1,0 +1,31 @@
+{
+  "source": {
+    "4B_frozen_T0T1": 80,
+    "4C_6dof_T2T3": 80
+  },
+  "pairs": 80,
+  "rgb_pairs": 20,
+  "repeat_pairs": 8,
+  "trace_count": 240,
+  "attempts": 85,
+  "mean_score": 27.15625,
+  "macro_score": 29.375,
+  "full_count": 30,
+  "figures": {
+    "matrix_scores": [
+      2250,
+      855
+    ],
+    "paired_scores": [
+      2250,
+      1197
+    ],
+    "paired_score_changes": [
+      2250,
+      1296
+    ]
+  },
+  "document_links": 109,
+  "report_sha256": "0fa99533cf88ff631eda9ec5a8ddd7928ad70678bea9cfe8d86529f9d98701be",
+  "frozen_sha256": "213045a94c06f404167f4b027ccd0ef426c941451436b219468eacf3f75abdc4"
+}

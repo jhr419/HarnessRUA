@@ -1,0 +1,84 @@
+{
+  "sample": [
+    {
+      "uid": "20261229_075814_robodojo__taskstack_bowls__ep0_eace",
+      "shard": "shard_a",
+      "task": "stack_bowls",
+      "infra_crash": false,
+      "native_score_percent": 100.0,
+      "model_calls": 8,
+      "prompt_sha256": "044af628b616b5e6e385f9a6d38d5a305d0a01d122d36ba4e7a11e896397b925",
+      "macros": [
+        [
+          "grasp_at",
+          8
+        ],
+        [
+          "place_at",
+          8
+        ],
+        [
+          "grasp_at",
+          8
+        ],
+        [
+          "place_at",
+          8
+        ]
+      ],
+      "query_batch_sizes": [
+        4,
+        4
+      ],
+      "active_receipts": 6,
+      "f4_missing": 0,
+      "errors": [],
+      "ports": [
+        57593
+      ],
+      "conflicts": 0
+    },
+    {
+      "uid": "20261229_075814_robodojo__taskhang_mugs__ep0_7dc9",
+      "shard": "shard_b",
+      "task": "hang_mugs",
+      "infra_crash": true,
+      "native_score_percent": null,
+      "model_calls": 4,
+      "prompt_sha256": "044af628b616b5e6e385f9a6d38d5a305d0a01d122d36ba4e7a11e896397b925",
+      "macros": [
+        [
+          "grasp_at",
+          8
+        ]
+      ],
+      "query_batch_sizes": [
+        4,
+        4
+      ],
+      "active_receipts": 1,
+      "f4_missing": 0,
+      "errors": [
+        "codex-cli cli_exit (exit 0)"
+      ],
+      "ports": [
+        60359
+      ],
+      "conflicts": 0
+    }
+  ],
+  "peak_memory_mib": 18926,
+  "peak_limit_bytes": 26000000000,
+  "window_until_utc": "2026-12-29T08:01:38.500659+00:00",
+  "F4": [
+    "holding_phase",
+    "gripper_width_before_lift",
+    "gripper_width_after_lift",
+    "suspected_slip",
+    "planner_mode",
+    "fallback_used",
+    "home_position_error_m",
+    "home_orientation_error_deg"
+  ],
+  "observed_separate_ports": true
+}

@@ -1,0 +1,9 @@
+task,dimension,cell,baseline_4dof,prior_diag,current_4C,delta_vs_prior,absolute_change,identical,delta_first_vs_4dof,delta_repeat_vs_4dof,prior_uid,current_uid,prior_calls,current_calls,prior_steps,current_steps,prior_nonvertical_calls,current_nonvertical_calls
+hang_mugs,Generalization,S3_T2,0.0,0.0,0.0,0.0,0.0,True,0.0,0.0,20261229_070502_robodojo__taskhang_mugs__ep0_e3cc,20261229_110220_robodojo__taskhang_mugs__ep0_8538,33,30,800,800,10,8
+hang_mugs,Generalization,S3_T3,0.0,40.0,0.0,-40.0,40.0,False,40.0,0.0,20261229_072238_robodojo__taskhang_mugs__ep0_3309,20261229_113203_robodojo__taskhang_mugs__ep0_a13c,26,28,800,800,12,9
+insert_tubes,Precision,S3_T2,0.0,40.0,40.0,0.0,0.0,True,40.0,40.0,20261229_065846_robodojo__taskinsert_tubes__ep0_38d7,20261229_113443_robodojo__taskinsert_tubes__ep0_446e,11,12,500,500,3,4
+insert_tubes,Precision,S3_T3,0.0,0.0,0.0,0.0,0.0,True,0.0,0.0,20261229_070904_robodojo__taskinsert_tubes__ep0_6e6e,20261229_120625_robodojo__taskinsert_tubes__ep0_2c72,9,7,500,500,5,3
+deposit_coin,Precision,S3_T2,20.0,20.0,20.0,0.0,0.0,True,0.0,0.0,20261229_070342_robodojo__taskdeposit_coin__ep0_4f25,20261229_111706_robodojo__taskdeposit_coin__ep0_6da7,13,9,300,300,2,0
+deposit_coin,Precision,S3_T3,0.0,20.0,0.0,-20.0,20.0,False,20.0,0.0,20261229_071343_robodojo__taskdeposit_coin__ep0_242e,20261229_114607_robodojo__taskdeposit_coin__ep0_0d97,8,8,300,222,0,0
+insert_key,Precision,S3_T2,15.0,15.0,15.0,0.0,0.0,True,0.0,0.0,20261229_065846_robodojo__taskinsert_key__ep0_0e1f,20261229_112027_robodojo__taskinsert_key__ep0_8462,17,9,300,300,5,2
+insert_key,Precision,S3_T3,15.0,15.0,15.0,0.0,0.0,True,0.0,0.0,20261229_071914_robodojo__taskinsert_key__ep0_7c03,20261229_114915_robodojo__taskinsert_key__ep0_9baf,8,11,300,297,1,4

@@ -1,0 +1,12 @@
+{
+  "codec_name": "h264",
+  "width": 640,
+  "height": 480,
+  "r_frame_rate": "25/1",
+  "duration": "52.040000",
+  "nb_frames": "1301",
+  "sha256": "bff8740e26057403ac76573f29af63f58ae9812afff76c1f256f3ae890ec28c4",
+  "ok": true,
+  "nb_read_frames": 1301,
+  "software_decode": true
+}

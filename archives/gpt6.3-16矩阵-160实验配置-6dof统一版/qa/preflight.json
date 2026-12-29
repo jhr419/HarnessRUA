@@ -1,0 +1,25 @@
+{
+  "timestamp": "2026-12-29T07:57:52.127638+00:00",
+  "simulation_processes": [],
+  "sessions": [],
+  "gpu": "NVIDIA GeForce RTX 5090, 911 MiB, 32607 MiB, 0 %",
+  "gpu_processes": [],
+  "codex_cli": "0.177.3",
+  "raw_4B_files_matched": 29334,
+  "history_counts": {
+    "mac": {
+      "robodojo_diag_6dof_macro": 901,
+      "robodojo_main_gpt63": 430,
+      "robodojo_main_gpt63_locate3d": 1333
+    },
+    "5090": {
+      "robodojo_diag_6dof_macro": 1087,
+      "robodojo_main_gpt63": 4710,
+      "robodojo_main_gpt63_locate3d": 56504
+    }
+  },
+  "source_count": 164,
+  "changed_files": 9,
+  "previews": 80,
+  "clean": true
+}

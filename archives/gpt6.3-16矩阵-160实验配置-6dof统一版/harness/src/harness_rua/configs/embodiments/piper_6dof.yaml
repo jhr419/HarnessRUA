@@ -1,0 +1,13 @@
+# Conservative example envelope; calibrate against the actual mounted arm before hardware use.
+embodiment_id: piper_6dof
+arm_ids: [arm_0]
+camera_ids: [agentview, wrist_cam]
+dof: 6
+workspace_min: [-0.3, -0.3, 0.02]
+workspace_max: [0.3, 0.3, 0.5]
+default_z_safe: 0.25
+default_grasp_quat_xyzw: [1, 0, 0, 0]
+gripper_open_val: 1
+gripper_closed_val: 0
+grasp_hold_min_width: 0.008
+grasp_hold_max_width: 0.06

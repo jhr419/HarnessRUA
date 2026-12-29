@@ -1,0 +1,1 @@
+Current scene (after placement)

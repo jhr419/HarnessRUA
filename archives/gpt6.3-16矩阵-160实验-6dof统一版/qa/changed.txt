@@ -1,0 +1,9 @@
+harness/scripts/run_st_matrix.py
+harness/src/harness_rua/adapters/robodojo_adapter.py
+harness/src/harness_rua/cli.py
+harness/src/harness_rua/core/engine.py
+harness/src/harness_rua/llm/prompt_loader.py
+harness/src/harness_rua/prompts/decide_robodojo_macro6.md
+harness/src/harness_rua/runner/parallel_runner.py
+harness/src/harness_rua/runner/robodojo.py
+harness/tests/test_robodojo_macro6.py

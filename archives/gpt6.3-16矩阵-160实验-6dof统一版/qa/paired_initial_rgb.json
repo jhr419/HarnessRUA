@@ -1,0 +1,20 @@
+{
+  "4B": {
+    "view_pairs": 240,
+    "exact_pairs": 0,
+    "mae_min": 0.24676106770833334,
+    "mae_median": 0.5731705729166667,
+    "mae_max": 1.2699544270833334,
+    "mae_mean": 0.5480466760706019,
+    "max_fraction_over10": 0.001540798611111111
+  },
+  "8ep_diag": {
+    "view_pairs": 24,
+    "exact_pairs": 0,
+    "mae_min": 0.253046875,
+    "mae_median": 0.536162109375,
+    "mae_max": 0.8809754774305556,
+    "mae_mean": 0.5279444715711805,
+    "max_fraction_over10": 0.001238064236111111
+  }
+}

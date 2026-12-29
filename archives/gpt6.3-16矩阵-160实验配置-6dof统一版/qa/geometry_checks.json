@@ -1,0 +1,15 @@
+{
+  "checked_pose_commands": 3010,
+  "recovery_vertical_checks": 41,
+  "max_target_error_m": 2.2215299868541707e-16,
+  "axial_offsets": {
+    "0.1": 1408,
+    "0.07": 234,
+    "0.14": 112
+  },
+  "table_clamps": 0,
+  "releases": {
+    "place_descend": 208,
+    "return_descend": 50
+  }
+}

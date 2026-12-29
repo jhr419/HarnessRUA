@@ -1,0 +1,636 @@
+diff --git a/harness/scripts/run_st_matrix.py b/harness/scripts/run_st_matrix.py
+index 0903bf8..317dbc6 100644
+--- a/harness/scripts/run_st_matrix.py
++++ b/harness/scripts/run_st_matrix.py
+@@ -76,6 +76,7 @@ def main(argv=None):
+     p.add_argument("--env", choices=("libero", "mujoco_stub", "robodojo"))
+     p.add_argument("--robodojo-tasks")
+     p.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
++    p.add_argument("--macro-dof", type=int, choices=(4, 6), default=4)
+     p.add_argument("--benchmark", default="libero_spatial")
+     p.add_argument("--task-ids", default="0")
+     for key, value in (
+@@ -170,7 +171,7 @@ def main(argv=None):
+         if s is not None:
+             args += ["--scaffolding-level", str(s)]
+         results = []
+-        if a.dry_run and env == "robodojo" and a.geometry_tool != "off":
++        if a.dry_run and env == "robodojo" and (a.geometry_tool != "off" or a.macro_dof == 6):
+             jobs = rollout(args, plan_only=True)
+             fields = (
+                 "job_id",
+@@ -194,6 +195,7 @@ def main(argv=None):
+             )
+             plan = [
+                 {k: job[k] for k in fields} | {"geometry_tool": job.get("geometry_tool", "off")}
++                | ({"macro_dof": job["macro_dof"]} if "macro_dof" in job else {})
+                 for job in jobs
+             ]
+             (directory / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+diff --git a/harness/src/harness_rua/adapters/robodojo_adapter.py b/harness/src/harness_rua/adapters/robodojo_adapter.py
+index ab2acf8..969bd32 100644
+--- a/harness/src/harness_rua/adapters/robodojo_adapter.py
++++ b/harness/src/harness_rua/adapters/robodojo_adapter.py
+@@ -152,7 +152,16 @@ class RoboDojoAdapter(EnvAdapter):
+         dict(pick_place_at=9, push_along=7, home=1),
+     )
+ 
+-    def __init__(self, task_env, *, use_depthpro=False):
++    def __init__(self, task_env, *, use_depthpro=False, macro_dof=4):
++        if macro_dof not in (4, 6):
++            raise ValueError("Expected macro_dof 4 or 6")
++        self.macro_dof = macro_dof
++        if macro_dof == 6:
++            self.decide_actions = (
++                *self.decide_actions[:2],
++                dict(self.decide_actions[2], grasp_at=8, place_at=8),
++                dict(self.decide_actions[3], pick_place_at=15),
++            )
+         self.env = task_env
+         self.debug = os.environ.get("EVAL_ENV_TYPE") == "debug"
+         if self.debug and hasattr(task_env, "robot_manager"):
+@@ -450,14 +459,13 @@ class RoboDojoAdapter(EnvAdapter):
+         if not all(type(v) in (float, int) and abs(v) < 1e6 and math.isfinite(v) for v in values):
+             raise ToolError("EXC_INVALID_ARGS")
+         if action == "pose":
+-            q = values[3:]
+-            if math.hypot(*q) < 1e-6:
+-                raise ToolError("EXC_INVALID_ARGS")
+-            sequence = [Pose3D(xyz=values[:3], quat_xyzw=Rotation.from_quat(q).as_quat())]
++            sequence = [_pose(values)]
+         elif action == "home":
+             sequence = [self._initial_arm_poses[arm], 1.0]
+         elif action in ("open", "close"):
+             sequence = [float(action == "open")]
++        elif self.macro_dof == 6 and action != "push_along":
++            sequence = _macro6(action, values)
+         else:
+             sequence = _macro(action, values)
+         if action == "place_at" and not self._clear_for_transfer(arm, command):
+@@ -476,7 +484,7 @@ class RoboDojoAdapter(EnvAdapter):
+             if recovered and stage == "place_descend":
+                 continue
+             if recovered and stage == "retreat":
+-                target = _above(values[-4:], 0.07)
++                target = self._alternate(sequence, values)
+             result = self._stage(arm, stage, target, command, single=action == "pose")
+             if (
+                 stage == "home"
+@@ -598,12 +606,17 @@ class RoboDojoAdapter(EnvAdapter):
+             self.truncated_by_sim_end = True
+         return result
+ 
++    def _alternate(self, sequence, values):
++        if self.macro_dof == 6:
++            return _approach(sequence[-3], 0.07)
++        return _above(values[-4:], 0.07)
++
+     def _recover_transfer(self, arm, sequence, values, command):
+-        # One alternate carry height. Never release on a failed approach or descent.
++        # One shorter offset. Never release on a failed approach or descent.
+         if not self._clear_for_transfer(arm, command):
+             return
+         self._diag[arm]["fallback_used"] = True
+-        alternate = _above(values[-4:], 0.07)
++        alternate = self._alternate(sequence, values)
+         for stage, target in (("place_approach", alternate), ("place_descend", sequence[-3])):
+             result = self._stage(arm, stage, target, command)
+             if self.truncated_by_sim_end:
+@@ -615,7 +628,7 @@ class RoboDojoAdapter(EnvAdapter):
+         else:
+             return
+ 
+-        if len(values) == 4:
++        if len(sequence) == 4:  # Standalone place_at has no source pose.
+             raise ToolError(
+                 "TRANSFER_FAILED", "Placement blocked; jaw unchanged.", execution=result
+             )
+@@ -625,15 +638,21 @@ class RoboDojoAdapter(EnvAdapter):
+ 
+     def _return_to_source(self, arm, values, command, *, low=False):
+         self._diag[arm]["fallback_used"] = True
+-        gx, gy, gz, gyaw = values[:4]
+-        origin = (gx, gy, max(gz, 0.7725), gyaw)
+-        raised = _above(origin, 0.10 if low else 0.14)
+-        descent = _above(origin)
++        gx, gy, gz = values[:3]
++        origin = (gx, gy, max(gz, 0.7725))
++        dist = 0.10 if low else 0.14
++        if self.macro_dof == 6:
++            descent = _pose((*origin, *values[3:7]))
++            raised = _approach(descent, dist)
++        else:
++            descent = _above((*origin, values[3]))
++            raised = _above((*origin, values[3]), dist)
+         if low:
+             xy = self.arms[arm].tcp_pose_world.xyz[:2]
+             if math.dist(xy, (gx, gy)) > self.profile.position_tolerance_m:
+                 raise ToolError("LIFT_BLOCKED", "Outside source tolerance. Holding closed.")
+-            descent = _above((*xy, *origin[2:]))
++            # A blocked lift must not drag the grasp laterally before release.
++            descent = Pose3D(xyz=(*xy, origin[2]), quat_xyzw=descent.quat_xyzw)
+         stages = [] if low else [("return_approach", raised)]
+         for stage, target in stages + [
+             ("return_descend", descent),
+@@ -642,7 +661,7 @@ class RoboDojoAdapter(EnvAdapter):
+         ]:
+             if (
+                 stage == "release"
+-                and math.dist(self.arms[arm].tcp_pose_world.xyz, origin[:3])
++                and math.dist(self.arms[arm].tcp_pose_world.xyz, origin)
+                 > self.profile.position_tolerance_m
+             ):
+                 raise ToolError("SAFE_RETURN_FAILED", "Outside source tolerance. Holding closed.")
+@@ -674,6 +693,40 @@ class RoboDojoAdapter(EnvAdapter):
+         pass
+ 
+ 
++def _pose(values):
++    q = values[3:]
++    if len(q) != 4 or math.hypot(*q) < 1e-6:
++        raise ToolError("EXC_INVALID_ARGS")
++    return Pose3D(xyz=values[:3], quat_xyzw=Rotation.from_quat(q).as_quat())
++
++
++def _retract(xyz, quat_xyzw, dist):
++    """The X5 advances along local +X. Only the offset point gets a table floor."""
++    axis = Rotation.from_quat(quat_xyzw).apply([1, 0, 0])
++    x, y, z = np.asarray(xyz) - dist * axis
++    return x, y, max(z, 0.7725)
++
++
++def _approach(target, dist):
++    xyz = _retract(target.xyz, target.quat_xyzw, dist)
++    return Pose3D(xyz=xyz, quat_xyzw=target.quat_xyzw)
++
++
++def _macro6(action, values):
++    if action == "pick_place_at":
++        # Validate both targets before the first motion.
++        return _macro6("grasp_at", values[:7]) + _macro6("place_at", values[7:])
++    target = _pose(values)
++    pre = _approach(target, 0.10)
++    if action == "grasp_at":
++        x, y, z = target.xyz
++        lifts = [Pose3D(xyz=(x, y, z + dz), quat_xyzw=target.quat_xyzw) for dz in (0.03, 0.14)]
++        return [pre, 1.0, target, 0.0, *lifts]
++    if action == "place_at":
++        return [pre, target, 1.0, pre]
++    raise ToolError("EXC_INVALID_ARGS")
++
++
+ def _above(point, dz=0.0):
+     x, y, z, yaw = point
+     q = Rotation.from_euler("z", yaw, degrees=True) * Rotation.from_quat(TOP_DOWN)
+diff --git a/harness/src/harness_rua/cli.py b/harness/src/harness_rua/cli.py
+index 6b24a0d..75d84af 100644
+--- a/harness/src/harness_rua/cli.py
++++ b/harness/src/harness_rua/cli.py
+@@ -70,6 +70,7 @@ def main(argv=None, *, plan_only=False):
+         default="libero_spatial",
+     )
+     parser.add_argument("--geometry-tool", choices=("off", "triangulate"), default="off")
++    parser.add_argument("--macro-dof", type=int, choices=(4, 6), default=4)
+     parser.add_argument("--robodojo-tasks", help="Comma-separated RoboDojo task names or all")
+     parser.add_argument("--task-ids", "--task-id", default="0", help="Comma separated task IDs")
+     parser.add_argument("--episodes-per-task", type=int, default=1)
+@@ -153,6 +154,8 @@ def main(argv=None, *, plan_only=False):
+         parser.error("--robodojo-tasks requires RoboDojo")
+     if not robo or args.tool_level == 0 or args.geometry_tool == "off":
+         del args.geometry_tool  # Preserve the original job schema when no tool is available.
++    if not robo or args.tool_level < 2 or args.macro_dof == 4:
++        del args.macro_dof
+     if args.max_episodes_per_worker < 0:
+         parser.error("--max-episodes-per-worker must be nonnegative")
+     if args.max_turns is None or (robo and args.timeout_s is None):
+diff --git a/harness/src/harness_rua/core/engine.py b/harness/src/harness_rua/core/engine.py
+index c0b9546..d6d870d 100644
+--- a/harness/src/harness_rua/core/engine.py
++++ b/harness/src/harness_rua/core/engine.py
+@@ -987,6 +987,8 @@ class HarnessEngine:
+         content = [dict(type="text", text=json.dumps(obs)), *(image_part(f.rgb) for f in frames)]
+         prefix = self.adapter.decide_prefix if self.adapter_actions else "decide"
+         purpose = f"{prefix}_s{self.scaffolding_level}_t{self.tool_level}"
++        if self.tool_level in (2, 3) and getattr(self.adapter, "macro_dof", 4) == 6:
++            purpose += "_macro6"
+         if self.geometry_enabled:
+             purpose += "_triangulate"
+         thought = ""
+diff --git a/harness/src/harness_rua/llm/prompt_loader.py b/harness/src/harness_rua/llm/prompt_loader.py
+index 98af80d..21f2a05 100644
+--- a/harness/src/harness_rua/llm/prompt_loader.py
++++ b/harness/src/harness_rua/llm/prompt_loader.py
+@@ -29,11 +29,14 @@ def task_guidance(name):
+     return template(name).template.partition("<!-- task-family -->")[2].strip()
+ 
+ 
+-def system_for(purpose, *, geometry_tool="off"):
++def system_for(purpose, *, geometry_tool="off", macro_dof=4):
+     # Keep prompt routing explicit and per request, including CLI system files.
+     if purpose.endswith("_triangulate"):
+         purpose = purpose.removesuffix("_triangulate")
+         geometry_tool = "triangulate"
++    if purpose.endswith("_macro6"):
++        purpose = purpose.removesuffix("_macro6")
++        macro_dof = 6
+     robo = purpose.startswith("decide_robodojo_")
+     match = re.fullmatch(r"decide_(?:robodojo_)?(?:s([0-3])_)?t([0-3])", purpose)
+     if match:
+@@ -41,6 +44,8 @@ def system_for(purpose, *, geometry_tool="off"):
+         matrix = render("decide_matrix_robodojo" if robo else "decide_matrix")
+         baseline, _, geometry = matrix.partition("<!-- geometry -->")
+         base, *actions = baseline.split("<!-- actions -->")
++        if robo and t in (2, 3) and macro_dof == 6:
++            actions[2:] = render("decide_robodojo_macro6").split("<!-- actions -->")
+         guidance = base.split("<!-- guidance -->")[: s + 1]
+         if robo and s == 3:
+             from harness_rua.core.experience import library
+diff --git a/harness/src/harness_rua/prompts/decide_robodojo_macro6.md b/harness/src/harness_rua/prompts/decide_robodojo_macro6.md
+new file mode 100644
+index 0000000..f7ff254
+--- /dev/null
++++ b/harness/src/harness_rua/prompts/decide_robodojo_macro6.md
+@@ -0,0 +1,3 @@
++grasp_at(arm, x, y, z, qx, qy, qz, qw), place_at(arm, x, y, z, qx, qy, qz, qw), push_along(arm, x0, y0, z0, x1, y1, z1), home(arm), stop. Home returns one free arm to its initial pose. Do not restart a grasp or home an arm marked may_be_holding. Use a nonzero xyzw quaternion. Approach and withdrawal are offset 0.10 m back along the gripper's forward axis (local +X, straight down for [-0.5,0.5,0.5,0.5]). Each grasp starts at the approach, opens, advances, closes only after arrival and lifts 0.14 m vertically. Use place_at to release a possible hold safely. Repeating a free-arm grasp restarts the entire approach. Place approaches, releases and withdraws. Push aligns closed jaws with the sweep direction.
++<!-- actions -->
++pick_place_at(arm, gx, gy, gz, gqx, gqy, gqz, gqw, px, py, pz, pqx, pqy, pqz, pqw), push_along(arm, x0, y0, z0, x1, y1, z1), home(arm), stop. Home returns one free arm to its initial pose. Do not restart a grasp or home an arm marked may_be_holding. Pick and place combines a grasp, vertical lift, transfer, release and withdrawal. Use nonzero xyzw quaternions for grasp and place. Approach and withdrawal are offset 0.10 m back along each pose's gripper forward axis (local +X, straight down for [-0.5,0.5,0.5,0.5]). Blocked transfer retries at a shorter offset, then attempts to put the object back at the grasp point. Push aligns closed jaws with the sweep direction.
+diff --git a/harness/src/harness_rua/runner/parallel_runner.py b/harness/src/harness_rua/runner/parallel_runner.py
+index 49a2079..a383813 100644
+--- a/harness/src/harness_rua/runner/parallel_runner.py
++++ b/harness/src/harness_rua/runner/parallel_runner.py
+@@ -183,6 +183,8 @@ class ParallelRolloutRunner:
+             "wall_clock_s": elapsed,
+             "infra_crash": True,
+         }
++        if "macro_dof" in job:
++            metrics.update(macro_dof=job["macro_dof"], geometry_tool=job.get("geometry_tool", "off"))
+         path = trajectory_path(job)
+         was_empty = not path.exists() or path.stat().st_size == 0
+         logger = EventLogger(path)
+@@ -232,6 +234,8 @@ class ParallelRolloutRunner:
+                 )
+             if previous and previous.get("geometry_tool", "off") != job.get("geometry_tool", "off"):
+                 raise ValueError("Cannot resume a different geometry tool. Use separate directories.")
++            if previous and previous.get("macro_dof", 4) != job.get("macro_dof", 4):
++                raise ValueError("Cannot resume a different macro DoF. Use separate directories.")
+             if (
+                 previous
+                 and previous.get("engine_mode")
+diff --git a/harness/src/harness_rua/runner/robodojo.py b/harness/src/harness_rua/runner/robodojo.py
+index 0e27090..575072c 100644
+--- a/harness/src/harness_rua/runner/robodojo.py
++++ b/harness/src/harness_rua/runner/robodojo.py
+@@ -19,12 +19,16 @@ from harness_rua.runner.episode_runner import trajectory_path
+ from harness_rua.runner.video import MultiCameraVideoRecorder
+ 
+ 
+-def debug_client(level, logger):
++def debug_client(level, logger, *, macro_dof=4):
++    rotation = TOP_DOWN if macro_dof == 6 else (0,)
+     response = (
+         dict(action="step", args=["right", "z", -1]),
+         dict(action="pose", args=["left", -0.2, -0.15, 0.95, *TOP_DOWN]),
+-        dict(action="grasp_at", args=["right", 0.2, -0.15, 0.80, 0]),
+-        dict(action="pick_place_at", args=["left", -0.2, -0.15, 0.8, 0, -0.1, -0.2, 0.8, 0]),
++        dict(action="grasp_at", args=["right", 0.2, -0.15, 0.80, *rotation]),
++        dict(
++            action="pick_place_at",
++            args=["left", -0.2, -0.15, 0.8, *rotation, -0.1, -0.2, 0.8, *rotation],
++        ),
+     )[level]
+     return ScriptedMockLLMClient([response, dict(action="stop", args=[])], logger=logger)
+ 
+@@ -97,7 +101,7 @@ def run_policy(task_env):
+     client = video = None
+     info = {}
+     try:
+-        adapter = RoboDojoAdapter(task_env)
++        adapter = RoboDojoAdapter(task_env, macro_dof=job.get("macro_dof", 4))
+         adapter.reset()
+         if not adapter.debug:
+             info["native_dir"] = str(Path(task_env.save_dir).resolve())
+@@ -125,6 +129,7 @@ def run_policy(task_env):
+                         "timeout_s",
+                         "perception_mode",
+                         "geometry_tool",
++                        "macro_dof",
+                     )
+                     if k in job
+                 },
+@@ -133,7 +138,7 @@ def run_policy(task_env):
+         if adapter.debug:
+             if job["llm_backend"] != "scripted":
+                 raise ValueError("Debug transport requires the offline scripted backend")
+-            client = debug_client(job["tool_level"], logger)
++            client = debug_client(job["tool_level"], logger, macro_dof=adapter.macro_dof)
+         else:
+             client = create_llm_client(job, logger=logger, start_monotonic=start)
+         world = WorldState(instruction=adapter.instruction, active_camera="head")
+@@ -308,6 +313,8 @@ def run_robodojo_episode(job):
+     }
+     if "geometry_tool" in job:
+         summary["geometry_tool"] = job["geometry_tool"]
++    if "macro_dof" in job:
++        summary["macro_dof"] = job["macro_dof"]
+     summary.update(
+         bundle_path=str(bundle.root),
+         episode_uid=bundle.root.name,
+diff --git a/harness/tests/test_robodojo_macro6.py b/harness/tests/test_robodojo_macro6.py
+new file mode 100644
+index 0000000..a28578b
+--- /dev/null
++++ b/harness/tests/test_robodojo_macro6.py
+@@ -0,0 +1,293 @@
++"""Opt-in 6-DoF macros and frozen 4B compatibility."""
++
++import hashlib
++import json
++import runpy
++from itertools import product
++from pathlib import Path
++
++import numpy as np
++import pytest
++from scipy.spatial.transform import Rotation
++from test_locate3d_mainline import RGBRig, query
++from test_robodojo_adapter import Rig, run_commands
++
++from harness_rua import cli
++from harness_rua.adapters import robodojo_adapter as robo
++from harness_rua.core.engine import HarnessEngine
++from harness_rua.core.event_log import EventLogger
++from harness_rua.core.transform import TransformManager
++from harness_rua.core.world_state import WorldState
++from harness_rua.llm.client import ScriptedMockLLMClient
++from harness_rua.llm.prompt_loader import system_for
++from harness_rua.runner import parallel_runner
++from harness_rua.runner.robodojo import debug_client
++
++
++def test_arx_x5_feed_axis():
++    forward = Rotation.from_quat(robo.TOP_DOWN).apply([1, 0, 0])
++    np.testing.assert_array_equal(forward, [0, 0, -1])
++
++
++# Frozen 4B FROZEN_MANIFEST.json, system_prompts[*].triangulate.
++FROZEN = {
++    "S0_T0": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
++    "S0_T1": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5",
++    "S0_T2": "373b8523e4f5effb74f4b2a67ac1c1279f5a0470e80b18747190ab500abb302e",
++    "S0_T3": "b806f7e808ecf495efdb92125301465d2a63410ab49a8c99d284919a2ef73bca",
++    "S1_T0": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
++    "S1_T1": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c",
++    "S1_T2": "b5c56459c68be99633d8b2aa576796f993d4fc232cba951300020e32ffa105cc",
++    "S1_T3": "34473d0dfea75616209bc713ee45a7812977a36274332686559b58bcaddd8bb0",
++    "S2_T0": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
++    "S2_T1": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1",
++    "S2_T2": "394d5a8334518317a14b5986726e740c93f59547369f190b8744bf511dc228d7",
++    "S2_T3": "0694d2a1477d47c4ca9f88a680df627cda5c3566131e834cf4cb47b21f0ed141",
++    "S3_T0": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
++    "S3_T1": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837",
++    "S3_T2": "acfac56a0b3b4100de05ad05573a1c2f80a7528a5ed068187fb5e617dcb72a3e",
++    "S3_T3": "8aaa74227aad1a16f8f9ee789522df0c29ce3f85753a02166114d13a6f11c731",
++}
++GRASP = [-0.2, -0.15, 0.80, 0, 0, 0, 2]  # +X
++PLACE = [-0.1, -0.20, 0.83, 0, 0, 1, 1]  # +Y
++PICK = dict(action="pick_place_at", args=["left", *GRASP, *PLACE])
++
++
++@pytest.mark.parametrize("s,t", list(product(range(4), repeat=2)))
++def test_frozen_prompts_and_jobs(monkeypatch, s, t):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    key = f"decide_robodojo_s{s}_t{t}_triangulate"
++    prompt = system_for(key)
++    assert prompt == system_for(key, macro_dof=4)
++    assert hashlib.sha256(prompt.encode()).hexdigest() == FROZEN[f"S{s}_T{t}"]
++    new = system_for(key, macro_dof=6)
++    args = [
++        "--env",
++        "robodojo",
++        "--tool-level",
++        str(t),
++        "--scaffolding-level",
++        str(s),
++        "--llm-backend",
++        "scripted",
++        "--geometry-tool",
++        "triangulate",
++    ]
++    jobs = cli.main(args, plan_only=True)
++    assert cli.main(args + ["--macro-dof", "4"], plan_only=True) == jobs
++    assert "macro_dof" not in jobs[0]
++    six = cli.main(args + ["--macro-dof", "6"], plan_only=True)
++    if t < 2:
++        assert new == prompt and six == jobs
++    else:
++        assert six == [jobs[0] | {"macro_dof": 6}]
++        assert new.split("Actions: ")[0] == prompt.split("Actions: ")[0]
++        assert new.split("\nlocate_3d ")[1] == prompt.split("\nlocate_3d ")[1]
++        assert "nonzero xyzw" in new and "local +X" in new and "0.10 m" in new
++        assert "yaw_deg" not in new and "gyaw" not in new
++
++
++@pytest.mark.parametrize("level", [2, 3])
++def test_full_decide_with_query(tmp_path, monkeypatch, level):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    monkeypatch.delenv("ROBODOJO_ENABLE_METRIC_DEPTH", raising=False)
++    adapter = robo.RoboDojoAdapter(RGBRig(), macro_dof=6)
++    adapter.reset()
++    legacy = robo.RoboDojoAdapter(Rig())
++    assert legacy.decide_actions == robo.RoboDojoAdapter.decide_actions
++    assert legacy.decide_actions[level] != adapter.decide_actions[level]
++    act = debug_client(level, None, macro_dof=6).responses[0]
++    outdated = debug_client(level, None).responses[0]
++    logger = EventLogger(tmp_path / "trajectory.jsonl")
++    try:
++        client = ScriptedMockLLMClient([query(), outdated, act], logger)
++        engine = HarnessEngine(
++            adapter,
++            TransformManager(),
++            WorldState(instruction=adapter.instruction),
++            logger,
++            client,
++            None,
++            tool_level=level,
++            scaffolding_level=3,
++            geometry_tool="triangulate",
++        )
++        result = engine.run()
++    finally:
++        logger.close()
++    macros = dict(grasp_at=8, place_at=8) if level == 2 else dict(pick_place_at=15)
++    assert engine.action_arity == dict(push_along=7, home=1, stop=0, locate_3d=1, **macros)
++    assert result["geometry_queries"] == 1 and result["motion_turns"] == 1
++    assert adapter._step_count == (8 if level == 2 else 12)
++    assert engine.decide_history[1]["code"] == "EXC_INVALID_ARGS"
++    assert client.messages[0][0]["content"] == system_for(
++        f"decide_robodojo_s3_t{level}", macro_dof=6, geometry_tool="triangulate"
++    )
++    assert "LEAK" not in json.dumps(client.messages)
++
++
++@pytest.mark.parametrize("yaw", [0, 30, 90, -123.5, 180])
++def test_top_down_equivalence(yaw):
++    def converted(xyz, angle):
++        q = Rotation.from_euler("z", angle, degrees=True) * Rotation.from_quat(robo.TOP_DOWN)
++        return [*xyz, *q.as_quat()]
++
++    a, b = GRASP[:3], PLACE[:3]
++    old = robo._macro("pick_place_at", [*a, yaw, *b, -yaw])
++    new = robo._macro6("pick_place_at", converted(a, yaw) + converted(b, -yaw))
++    for left, right in zip(old, new, strict=True):
++        if isinstance(left, float):
++            assert left == right
++        else:
++            np.testing.assert_allclose(left.to_matrix(), right.to_matrix(), atol=1e-15)
++
++
++def test_horizontal_tilt_floor_and_world_lift():
++    steps = robo._macro6("pick_place_at", GRASP + PLACE)
++    assert steps[0].xyz == pytest.approx([-0.30, -0.15, 0.8])
++    assert steps[2].quat_xyzw == (0, 0, 0, 1)
++    assert steps[4].xyz == pytest.approx([-0.2, -0.15, 0.83])
++    assert steps[5].xyz == pytest.approx([-0.2, -0.15, 0.94])
++    assert steps[6] == steps[-1] and steps[6].xyz == pytest.approx([-0.1, -0.3, 0.83])
++    for angle in (-30, 30):
++        q = Rotation.from_euler("y", angle, degrees=True).as_quat()
++        pre = robo._retract([0, 0, 0.8], q, 0.1)
++        assert pre == pytest.approx([-np.sqrt(3) / 20, 0, 0.7725 if angle < 0 else 0.85])
++    assert robo._retract([0, 0, 0.75], GRASP[3:], 0.1) == pytest.approx([-0.1, 0, 0.7725])
++
++
++@pytest.mark.parametrize("idx", [4, 11])
++@pytest.mark.parametrize("bad", [0, 9e-7, True, "1", float("inf"), float("nan")])
++def test_invalid_quaternion_never_moves(tmp_path, monkeypatch, idx, bad):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    adapter = robo.RoboDojoAdapter(Rig(), macro_dof=6)
++    args = PICK["args"].copy()
++    args[idx : idx + 4] = [0, 0, 0, bad]
++    (r,) = run_commands(tmp_path, adapter, 3, dict(action="pick_place_at", args=args))
++    assert r["code"] == "EXC_INVALID_ARGS" and adapter._step_count == 0
++
++
++@pytest.mark.parametrize("mode", ["lift", "alternate", "return", "blocked"])
++def test_axial_recovery(tmp_path, monkeypatch, mode):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    adapter = robo.RoboDojoAdapter(Rig(), macro_dof=6)
++    step = adapter._debug_step
++    attempts, released = [], []
++
++    def fake(arm, goal, jaw):
++        if adapter.may_be_holding[arm]:
++            if jaw == 1:
++                released.append(adapter.arms[arm].tcp_pose_world)
++            elif goal is not None:
++                attempts.append(goal)
++                if (
++                    mode == "lift"
++                    and len(attempts) == 1
++                    or mode != "lift"
++                    and len(attempts) == 3
++                    or mode in ("return", "blocked")
++                    and len(attempts) == 4
++                    or mode == "blocked"
++                    and len(attempts) == 5
++                ):
++                    return [], "unreachable"
++        return step(arm, goal, jaw)
++
++    monkeypatch.setattr(adapter, "_debug_step", fake)
++    (r,) = run_commands(tmp_path, adapter, 3, PICK)
++    if mode != "lift":
++        np.testing.assert_allclose(
++            [p.xyz for p in attempts[2:4]], [[-0.1, -0.3, 0.83], [-0.1, -0.27, 0.83]]
++        )
++    if mode == "blocked":
++        assert not released and r["code"] == "SAFE_RETURN_FAILED" and r["may_be_holding"]
++        assert adapter.commanded["left"] == 0
++        return
++    assert len(released) == 1 and not r["may_be_holding"]
++    tcp = adapter.arms["left"].tcp_pose_world
++    if mode == "alternate":
++        assert r["status"] == "success" and released[0].xyz == pytest.approx(PLACE[:3])
++        assert tcp == attempts[3]
++    else:
++        assert r["code"] == ("LIFT_BLOCKED" if mode == "lift" else "TRANSFER_FAILED")
++        assert released[0].xyz == pytest.approx(GRASP[:3])
++        assert released[0].quat_xyzw == tcp.quat_xyzw == (0, 0, 0, 1)
++        assert tcp.xyz == pytest.approx([-0.30 if mode == "lift" else -0.34, -0.15, 0.8])
++        if mode == "return":
++            assert attempts[4] == tcp
++
++
++def test_low_hold_blocks_transfer_and_restart(tmp_path, monkeypatch):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    adapter = robo.RoboDojoAdapter(Rig(), macro_dof=6)
++    step = adapter._debug_step
++
++    def fail(arm, goal, jaw):
++        if adapter.may_be_holding[arm]:
++            assert jaw is None and goal.xyz[:2] == pytest.approx(GRASP[:2])
++            return [], "unreachable"
++        return step(arm, goal, jaw)
++
++    monkeypatch.setattr(adapter, "_debug_step", fail)
++    grasp = dict(action="grasp_at", args=["left", *GRASP])
++    place = dict(action="place_at", args=["left", *PLACE])
++    a, b, c, d = run_commands(
++        tmp_path, adapter, 2, grasp, place, grasp, dict(action="home", args=["left"])
++    )
++    assert a["arms"]["left"]["holding_phase"] == "POSSIBLY_HELD_LOW"
++    assert b["code"] == "LIFT_BLOCKED" and b["may_be_holding"]
++    assert c["code"] == d["code"] == "MAY_BE_HOLDING" and adapter.commanded["left"] == 0
++
++
++def test_blocked_standalone_place_never_invents_source(tmp_path, monkeypatch):
++    monkeypatch.setenv("EVAL_ENV_TYPE", "debug")
++    adapter = robo.RoboDojoAdapter(Rig(), macro_dof=6)
++    step = adapter._debug_step
++    attempts = []
++
++    def fail(arm, goal, jaw):
++        if adapter.last_completed_stage[arm] == "lift":
++            assert goal is not None
++            attempts.append(goal.xyz)
++            return [], "unreachable"
++        return step(arm, goal, jaw)
++
++    monkeypatch.setattr(adapter, "_debug_step", fail)
++    grasp = dict(action="grasp_at", args=["left", *GRASP])
++    place = dict(action="place_at", args=["left", *PLACE])
++    _, r = run_commands(tmp_path, adapter, 2, grasp, place)
++    assert r["code"] == "TRANSFER_FAILED" and r["may_be_holding"]
++    assert adapter.commanded["left"] == 0
++    np.testing.assert_allclose(attempts, [[-0.1, -0.3, 0.83], [-0.1, -0.27, 0.83]])
++
++
++def test_resume_cannot_mix_modes(tmp_path, monkeypatch):
++    runner = parallel_runner.ParallelRolloutRunner(tmp_path, resume=True)
++    monkeypatch.setattr(parallel_runner, "completed_metrics", lambda path: {"infra_crash": False})
++    with pytest.raises(ValueError, match="macro DoF"):
++        runner.run([dict(job_id="task", macro_dof=6)])
++
++
++def test_two_shard_dry_run(tmp_path, monkeypatch):
++    monkeypatch.delenv("EVAL_ENV_TYPE", raising=False)
++    run = runpy.run_path(str(Path(__file__).parents[1] / "scripts/run_st_matrix.py"))["main"]
++    args = (
++        "--env robodojo --benchmark robodojo --geometry-tool triangulate --macro-dof 6 "
++        "--llm-backend codex-cli --model gpt-6.3-astra --reasoning-effort medium "
++        "--s-levels 3 --t-levels 2,3 --seed 0 --episodes-per-task 1 --num-workers 1 "
++        "--llm-timeout-s 180 --resume --dry-run"
++    ).split()
++    for shard, tasks in (("a", "insert_key,hang_mugs"), ("b", "insert_tubes,deposit_coin")):
++        root = tmp_path / shard
++        assert run(args + ["--robodojo-tasks", tasks, "--output-dir", str(root)]) == 0
++        for t in (2, 3):
++            jobs = json.loads((root / f"S3_T{t}/plan.json").read_text())
++            assert [j["task_id"] for j in jobs] == tasks.split(",")
++            for j in jobs:
++                assert j["macro_dof"] == 6 and j["geometry_tool"] == "triangulate"
++                assert j["perception_mode"] == "obs" and j["scaffolding_level"] == 3
++                assert j["tool_level"] == t and j["max_turns"] == (30 if t == 2 else 20)
++                assert j["timeout_s"] == 1200 and j["llm_timeout_s"] == 180
++                assert j["num_workers"] == 1 and j["seed"] == j["episode_idx"] == 0
++                assert j["llm_backend"] == "codex-cli" and j["model"] == "gpt-6.3-astra"
++                assert j["reasoning_effort"] == "medium" and j["video_policy"] == "all"

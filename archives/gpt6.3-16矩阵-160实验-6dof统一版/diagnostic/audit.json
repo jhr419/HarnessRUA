@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "n_diag": 8,
+  "n_reference": 12,
+  "native_score_mean": 18.75,
+  "totals": {
+    "llm_calls": 125,
+    "tokens": 2033448,
+    "motion_turns": 80,
+    "geometry_queries": 45,
+    "geometry_points_passed": 149,
+    "geometry_points_rejected": 10,
+    "next_rgb_same": 45,
+    "query_control_steps": 0,
+    "query_quota_errors": 0,
+    "query_schema_errors": 0,
+    "control_steps": 3800,
+    "discarded_calls": 0,
+    "incomplete_f4": 0,
+    "n_commands": 451,
+    "n_macro_calls": 63,
+    "n_nonvertical_calls": 38,
+    "n_targets": 86,
+    "n_nonvertical_targets": 44,
+    "n_issued_nonvertical_targets": 37,
+    "n_reached_nonvertical_targets": 14,
+    "n_waypoints": 353,
+    "planner_status_fail": 46,
+    "n_simulator_cut": 8
+  }
+}

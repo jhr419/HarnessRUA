@@ -1,0 +1,13 @@
+{
+  "n": 8,
+  "first_mean": 18.75,
+  "repeat_mean": 11.25,
+  "paired_delta": -7.5,
+  "wins_ties_losses": [
+    0,
+    6,
+    2
+  ],
+  "mae": 7.5,
+  "max_abs_change": 40.0
+}

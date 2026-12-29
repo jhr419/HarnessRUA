@@ -1,0 +1,162 @@
+{
+  "S0_T0": {
+    "off": {
+      "4": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+      "6": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1"
+    },
+    "triangulate": {
+      "4": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1",
+      "6": "de206d2e7684f0583e301fa1fa476f8a4ad1e30936081a57bc579abffd94a4d1"
+    }
+  },
+  "S0_T1": {
+    "off": {
+      "4": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520",
+      "6": "e989ed061ec59c1da9f9279608333237c29453276c24082a306baea870e8d520"
+    },
+    "triangulate": {
+      "4": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5",
+      "6": "b5cc2a1a8a8767f03bd0e4aec7bc42c520790d602d6931379eea91e7c9e8d8a5"
+    }
+  },
+  "S0_T2": {
+    "off": {
+      "4": "213acf07e57c0248069d2b62866f456315731a41111e9bcef786a9f38dc7782c",
+      "6": "537845da502e30021c505b012d2e229a5c4e0c6f3db16b6bf940976c8a63476a"
+    },
+    "triangulate": {
+      "4": "373b8523e4f5effb74f4b2a67ac1c1279f5a0470e80b18747190ab500abb302e",
+      "6": "044af628b616b5e6e385f9a6d38d5a305d0a01d122d36ba4e7a11e896397b925"
+    }
+  },
+  "S0_T3": {
+    "off": {
+      "4": "6f5dd42cb8346e058d41f7ae5c3947c97cdf5aa63b9b9d379405aaaeafda7765",
+      "6": "66f019ed65ac12cd1f43a829cf08862f953b3dc9a7bdac419669d444b425214e"
+    },
+    "triangulate": {
+      "4": "b806f7e808ecf495efdb92125301465d2a63410ab49a8c99d284919a2ef73bca",
+      "6": "ffae981d3ce7ebb9e30a8c16d23add1da49614d3e086821d605ad8bfc6cb5f72"
+    }
+  },
+  "S1_T0": {
+    "off": {
+      "4": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+      "6": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995"
+    },
+    "triangulate": {
+      "4": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995",
+      "6": "651d16c1315f52b51256a5fc46541a271343a343da354db06782dae8b927a995"
+    }
+  },
+  "S1_T1": {
+    "off": {
+      "4": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818",
+      "6": "cca30e223f3c102ab3a992a3e5ef2ee925bab7df9398ebc814415b24f1559818"
+    },
+    "triangulate": {
+      "4": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c",
+      "6": "603e44faf50aa5e8522eae71f2b988936492aa2bda8c3fde54a01ab9cd37b41c"
+    }
+  },
+  "S1_T2": {
+    "off": {
+      "4": "12c18292790f25815d3ccaedbfeb4c6c6ae3cdd663d95ecb2bdcb1f9acc583a1",
+      "6": "246d46d3b7589da8ed68b6fbc2a2cbe03eada1961702ac326ee5e8314c9c6c5c"
+    },
+    "triangulate": {
+      "4": "b5c56459c68be99633d8b2aa576796f993d4fc232cba951300020e32ffa105cc",
+      "6": "233ba1097af65cb3d56efc90d6ff40185d9c44784e22c1c435b01a4e9f9240d7"
+    }
+  },
+  "S1_T3": {
+    "off": {
+      "4": "cd71ba2e53628e1dd118be69b5af78bba8a860044d235397d78fb2a1622fe253",
+      "6": "29496f543cff8f19130da5b6996684d6317cd548d926763a60c3b0cad73e7930"
+    },
+    "triangulate": {
+      "4": "34473d0dfea75616209bc713ee45a7812977a36274332686559b58bcaddd8bb0",
+      "6": "abc90a83b607fa8ffe2fa21002ae9aad7230c7e1a7b91d480eff8c0b8d7aaaf8"
+    }
+  },
+  "S2_T0": {
+    "off": {
+      "4": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+      "6": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a"
+    },
+    "triangulate": {
+      "4": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a",
+      "6": "b00f89f3a6a7aaa8c3b265a70b237e66c46cd7b04ad1ffcd5d955a1179cc9d8a"
+    }
+  },
+  "S2_T1": {
+    "off": {
+      "4": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4",
+      "6": "2b7ac5e0bfada6fb4e7dfdbcf22eef11fa457cfe356dd0d2300b52c41fc0a8f4"
+    },
+    "triangulate": {
+      "4": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1",
+      "6": "043cce6bafc317d0797153a5b006b027a6abaccd80e95ae4d430bd0148fb01a1"
+    }
+  },
+  "S2_T2": {
+    "off": {
+      "4": "2659c096a40208a856f3cf83e95b20feb49ecde57ab764a2c90e6e73c3ee429e",
+      "6": "b50825b89816f2c93356c89c9d2490e735df03a1d3b90c16574b6bc64f83cf3d"
+    },
+    "triangulate": {
+      "4": "394d5a8334518317a14b5986726e740c93f59547369f190b8744bf511dc228d7",
+      "6": "d9bc2a2b3e80aec2389dfa328e4ea9698745847daba8e305aafc9b8a8579140e"
+    }
+  },
+  "S2_T3": {
+    "off": {
+      "4": "0f6143316a6d641152de5d1b2f872eb31e342cdb28ab390a65bcac6eebf93fc1",
+      "6": "445dc7c63ea259b9af662f9743ddfbd3b54263c1622f37c349a8a620e53a1d35"
+    },
+    "triangulate": {
+      "4": "0694d2a1477d47c4ca9f88a680df627cda5c3566131e834cf4cb47b21f0ed141",
+      "6": "86799c8504489c569d84a03ca1fca2738d8f929cbb6130bbd2c786e5ad86b4f1"
+    }
+  },
+  "S3_T0": {
+    "off": {
+      "4": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+      "6": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1"
+    },
+    "triangulate": {
+      "4": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1",
+      "6": "502b20f0ac8a09b4614c75d1eccaa414a595e8122c0da7d4f0cc448847b402f1"
+    }
+  },
+  "S3_T1": {
+    "off": {
+      "4": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c",
+      "6": "a1b51aa0b8c9adbc6cf5a8881f124c6d72bf4ce1ccb037a87624dac3da0cdf6c"
+    },
+    "triangulate": {
+      "4": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837",
+      "6": "78dd0d1993f9823b3c4c40ed3d49b2ecf889c57a1a071ca78f59700f0a5e7837"
+    }
+  },
+  "S3_T2": {
+    "off": {
+      "4": "c9344d1d5efab9a1f5b1317be2d42ee44fd1870af47aede9361acb6ef80ebcb3",
+      "6": "5c8c16c1a87fde22ad2cd8e3b95551f72574bc610a7e4740f00e5e9723fa0f64"
+    },
+    "triangulate": {
+      "4": "acfac56a0b3b4100de05ad05573a1c2f80a7528a5ed068187fb5e617dcb72a3e",
+      "6": "4e6d5f09a634b8643533e3bf911d4f71f455d0c3c3f181aa50176bff04290751"
+    }
+  },
+  "S3_T3": {
+    "off": {
+      "4": "7869120179b75714d43d5aca54bf247931d3421086575b6e7d9a916fb74749d4",
+      "6": "8934cee1b3f876bdbf265149255237a1b0b157d6a2170f3f9b01b5ee648fa90a"
+    },
+    "triangulate": {
+      "4": "8aaa74227aad1a16f8f9ee789522df0c29ce3f85753a02166114d13a6f11c731",
+      "6": "e2f22274ecc03bd1927b3bbebab692bc05007dff1194ca61c730161a4b5d8277"
+    }
+  }
+}

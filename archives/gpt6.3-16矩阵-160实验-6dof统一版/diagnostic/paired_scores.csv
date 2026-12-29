@@ -1,0 +1,9 @@
+task,cell,t1,four,six,delta,remaining_vs_t1,llm_calls_delta,geometry_queries_delta,control_steps_delta,tokens_delta,wall_clock_s_delta,TIMEOUT_delta,TRANSFER_FAILED_delta,LIFT_BLOCKED_delta,planner_status_fail_delta,uid4,uid6
+insert_key,S3_T2,100.0,15.0,15.0,0.0,85.0,2.0,2.0,0.0,37469.0,21.367031103989575,-4.0,4.0,0.0,3.0,20261228_153359_robodojo__taskinsert_key__ep0_48c8,20261229_065846_robodojo__taskinsert_key__ep0_0e1f
+insert_key,S3_T3,100.0,15.0,15.0,0.0,85.0,0.0,-1.0,58.0,-627.0,-33.00773542498064,0.0,0.0,0.0,1.0,20261228_160903_robodojo__taskinsert_key__ep0_3878,20261229_071914_robodojo__taskinsert_key__ep0_7c03
+hang_mugs,S3_T2,40.0,0.0,0.0,0.0,40.0,16.0,8.0,488.0,274019.0,449.94471472801524,2.0,1.0,-4.0,1.0,20261228_152003_robodojo__taskhang_mugs__ep0_267c,20261229_070502_robodojo__taskhang_mugs__ep0_e3cc
+hang_mugs,S3_T3,40.0,0.0,40.0,40.0,0.0,2.0,-1.0,0.0,40230.0,103.00558104601805,1.0,-2.0,0.0,0.0,20261228_155238_robodojo__taskhang_mugs__ep0_e19c,20261229_072238_robodojo__taskhang_mugs__ep0_3309
+insert_tubes,S3_T2,20.0,0.0,40.0,40.0,-20.0,-4.0,0.0,335.0,-60457.0,21.560171468998305,-4.0,-6.0,0.0,-16.0,20261228_173450_robodojo__taskinsert_tubes__ep0_ea1f,20261229_065846_robodojo__taskinsert_tubes__ep0_38d7
+insert_tubes,S3_T3,20.0,0.0,0.0,0.0,20.0,1.0,2.0,0.0,20004.0,57.974904054019134,0.0,-1.0,-1.0,-3.0,20261228_180609_robodojo__taskinsert_tubes__ep0_de79,20261229_070904_robodojo__taskinsert_tubes__ep0_6e6e
+deposit_coin,S3_T2,100.0,20.0,20.0,0.0,80.0,5.0,3.0,0.0,83620.0,100.1685333790083,-4.0,2.0,0.0,2.0,20261228_153017_robodojo__taskdeposit_coin__ep0_75d1,20261229_070342_robodojo__taskdeposit_coin__ep0_4f25
+deposit_coin,S3_T3,100.0,0.0,20.0,20.0,80.0,1.0,1.0,0.0,17268.0,-6.837950145985815,0.0,0.0,0.0,-1.0,20261228_160537_robodojo__taskdeposit_coin__ep0_fa6c,20261229_071343_robodojo__taskdeposit_coin__ep0_242e

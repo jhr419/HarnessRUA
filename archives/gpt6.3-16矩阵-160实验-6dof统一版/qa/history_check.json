@@ -1,0 +1,32 @@
+{
+  "mac": 2664,
+  "5090": 62301,
+  "by_directory": {
+    "mac": {
+      "robodojo_diag_6dof_macro": 901,
+      "robodojo_main_gpt63": 430,
+      "robodojo_main_gpt63_locate3d": 1333
+    },
+    "5090": {
+      "robodojo_diag_6dof_macro": 1087,
+      "robodojo_main_gpt63": 4710,
+      "robodojo_main_gpt63_locate3d": 56504
+    }
+  },
+  "changed_files": 0,
+  "checks": [
+    "sha256",
+    "st_size",
+    "st_mtime_ns",
+    "st_mode"
+  ],
+  "matched_manifests": {
+    "FROZEN_MANIFEST.sha256": 1,
+    "qa/gate.sha256": 59,
+    "qa/source.sha256": 164,
+    "qa/changed.sha256": 9,
+    "qa/initial_80.sha256": 1,
+    "qa/first_pass.sha256": 41,
+    "qa/reference.sha256": 720
+  }
+}
