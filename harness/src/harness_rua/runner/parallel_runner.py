@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from harness_rua.core.event_log import EpisodeEndEvent, EpisodeStartEvent, EventLogger
+from harness_rua.llm.spec import resolve_job_spec
 from harness_rua.runner.episode_runner import run_single_episode, trajectory_path
 from harness_rua.settings import setting
 
@@ -252,6 +253,23 @@ class ParallelRolloutRunner:
                 if previous and previous.get(key, False) != job[key]:
                     raise ValueError(f"Cannot resume with different {key}")
             if previous is not None and not (self.retry_crashes and previous["infra_crash"]):
+                if previous.get("seed") is not None and previous["seed"] != job.get("seed", 0):
+                    raise ValueError(
+                        f"Cannot resume {job['job_id']} with a different seed."
+                        " Use a separate output directory."
+                    )
+                if previous.get("llm_backend") or previous.get("model"):
+                    spec = resolve_job_spec(job)
+                    if previous.get("llm_backend") and previous["llm_backend"] != spec.backend:
+                        raise ValueError(
+                            f"Cannot resume {job['job_id']} with a different llm_backend."
+                            " Use a separate output directory."
+                        )
+                    if previous.get("model") and previous["model"] != (spec.model or "default"):
+                        raise ValueError(
+                            f"Cannot resume {job['job_id']} with a different model."
+                            " Use a separate output directory."
+                        )
                 results.append(previous)
                 if self.progress:
                     self.progress.finished(job, previous)
